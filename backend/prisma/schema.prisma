@@ -1,0 +1,95 @@
+// Prisma schema. Written to be portable: to move to PostgreSQL, change the
+// datasource provider to "postgresql" and point DATABASE_URL at the server.
+// We avoid SQLite-only features: no enums and no scalar lists (see Post.mediaUrls).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  passwordHash   String
+  createdAt      DateTime        @default(now())
+  linkedAccounts LinkedAccount[]
+  posts          Post[]
+  oauthStates    OAuthState[]
+}
+
+// One social account (Mastodon or Bluesky) connected by a user.
+model LinkedAccount {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform        String // "mastodon" | "bluesky" (validated by Zod, not a DB enum, for portability)
+  handle          String // "@jane@mastodon.social" or "@jane.bsky.social"
+  instanceUrl     String? // Mastodon only, e.g. "https://mastodon.social"
+  accessTokenEnc  String // AES-256-GCM ciphertext, never sent to the frontend
+  refreshTokenEnc String? // Bluesky refreshJwt (Mastodon tokens do not expire by default)
+  tokenExpiresAt  DateTime?
+  did             String? // Bluesky DID
+  createdAt       DateTime  @default(now())
+  lastSyncedAt    DateTime?
+  posts           Post[]
+
+  // The same social account cannot be linked twice by the same user.
+  @@unique([userId, platform, handle])
+  @@index([userId])
+}
+
+// Normalized post (the unified model). Raw platform payloads are never stored.
+model Post {
+  pk              String        @id @default(cuid()) // internal row id
+  id              String // namespaced: "mastodon:1098765" or "bluesky:at://did:.../3k..."
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId       String
+  account         LinkedAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform        String
+  authorName      String
+  authorHandle    String
+  authorAvatarUrl String?
+  text            String
+  mediaUrls       String        @default("[]") // JSON-encoded string[]; avoids SQLite's lack of list columns
+  createdAt       DateTime // original publication time (UTC)
+  postUrl         String
+  isRepost        Boolean       @default(false)
+  repostedBy      String?
+  fetchedAt       DateTime      @default(now())
+
+  // Upsert key: the same post never appears twice for one user.
+  @@unique([userId, id])
+  // Supports the feed query: ORDER BY createdAt DESC, id DESC with cursor pagination.
+  @@index([userId, createdAt, id])
+  @@index([createdAt])
+  @@index([authorHandle])
+  @@index([accountId])
+}
+
+// Short-lived OAuth `state` values (CSRF protection for the Mastodon callback).
+model OAuthState {
+  id          String   @id @default(cuid())
+  state       String   @unique
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instanceUrl String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+// Cached per-instance Mastodon app registration (POST /api/v1/apps).
+model MastodonApp {
+  id              String   @id @default(cuid())
+  instanceUrl     String   @unique
+  clientId        String
+  clientSecretEnc String // encrypted like other secrets
+  redirectUri     String
+  createdAt       DateTime @default(now())
+}

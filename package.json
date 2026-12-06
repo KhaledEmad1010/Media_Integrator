@@ -1,0 +1,13 @@
+{
+  "name": "social-media-integrator",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Read-only aggregator for Mastodon and Bluesky feeds",
+  "workspaces": ["backend", "frontend"],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace backend",
+    "dev:frontend": "npm run dev --workspace frontend",
+    "test": "npm run test --workspace backend",
+    "typecheck": "npm run typecheck --workspaces"
+  }
+}
