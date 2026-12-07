@@ -189,7 +189,7 @@ Design ("Soft Sky"):
   - white cards on a pale-blue, dotted background (the same on every page);
   - one blue accent;
   - the platform colours (Mastodon purple, Bluesky blue) are used only for badges, marks and their own buttons.
-- **Design tokens** at the top of `frontend/src/index.css`: colours, a type scale (12/14/16/20/24/32/40 px), an 8 px spacing scale, radii, shadows and layout widths. Components use only these variables.
+- **Design tokens** at the top of `frontend/src/index.css`: colours, a type scale (13/14/16/20/24/32/40 px), an 8 px spacing scale, radii, shadows and layout widths. Components use only these variables. From 1024 px wide the root size grows to 18 px, so all text grows by 12.5%, and the sidebar, content widths and control heights grow with it.
 - **Readability:**
   - body text is 16 px, and helper text at least 14 px;
   - inputs and main buttons are 44–48 px tall;

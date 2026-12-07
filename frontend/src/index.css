@@ -43,7 +43,7 @@
   --danger-soft: #fdeef0;
 
   /* --- Type scale (12 / 14 / 16 / 20 / 24 / 32 / 40) ----------------------- */
-  --fs-12: 0.75rem;
+  --fs-12: 0.8125rem; /* smallest text: 13px, hints and meta */
   --fs-14: 0.875rem;
   --fs-15: 0.9375rem; /* inputs and buttons */
   --fs-16: 1rem;
@@ -2289,6 +2289,17 @@ select {
 /* ---------- Desktop: full sidebar ------------------------------------------------------------- */
 
 @media (min-width: 1024px) {
+  /* Larger screens get a larger scale: every rem-based size grows by 12.5%,
+     and the layout widths and control heights grow with it. */
+  :root {
+    font-size: 112.5%; /* 1rem = 18px */
+    --sidebar-w: 272px;
+    --feed-w: 760px;
+    --accounts-w: 1000px;
+    --aside-w: 330px;
+    --control-h: 54px;
+    --header-h: 84px;
+  }
   .sidebar {
     width: var(--sidebar-w);
     padding: 0 var(--sp-2) var(--sp-3);
