@@ -140,6 +140,19 @@ describe('Bluesky adapter: errors (never crash, always a typed AppError)', () =>
     await expect(blueskyAdapter.fetchPosts(account, { limit: 40 })).rejects.toMatchObject(expected);
   });
 
+  it('retries a timeline request once when the connection drops, then succeeds', async () => {
+    let n = 0;
+    const { calls } = mockFetch([{ method: 'GET', url: TIMELINE, reply: () => (++n === 1 ? 'network-error' : { json: { feed: [] } }) }]);
+    await expect(blueskyAdapter.fetchPosts(account, { limit: 40 })).resolves.toEqual({ posts: [] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('gives up after the second dropped connection', async () => {
+    const { calls } = mockFetch([{ method: 'GET', url: TIMELINE, reply: () => 'network-error' }]);
+    await expect(blueskyAdapter.fetchPosts(account, { limit: 40 })).rejects.toMatchObject({ code: 'UPSTREAM_UNREACHABLE' });
+    expect(calls).toHaveLength(2);
+  });
+
   it('uses the Phase 3 refresh helper as refreshAuth', () => {
     expect(blueskyAdapter.refreshAuth).toBe(refreshBlueskyAccount);
   });

@@ -240,11 +240,12 @@ describe('Bluesky login', () => {
   });
 
   it('reports 502 when Bluesky is unreachable', async () => {
-    mockFetch([{ method: 'POST', url, reply: () => 'network-error' }]);
+    const { calls } = mockFetch([{ method: 'POST', url, reply: () => 'network-error' }]);
     const agent = await signedInAgent();
     const res = await agent.post('/api/connect/bluesky').send({ identifier: 'jane.bsky.social', appPassword: APP_PASSWORD });
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('UPSTREAM_UNREACHABLE');
+    expect(calls).toHaveLength(1); // a POST (sign-in) is never retried
   });
 
   it('reconnecting the same account updates it instead of creating a duplicate', async () => {
