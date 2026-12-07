@@ -2,9 +2,9 @@
 
 A read-only web application that connects **Mastodon** and **Bluesky** accounts. The goal is to bring posts from both platforms into one chronological feed, with filters for date, author, and account.
 
-> **Project status: Phase 6 of 8 — backend complete**
+> **Project status: Phase 7 of 8 — application complete**
 >
-> Registration/login, social-account linking, both platform adapters, sync, and the merged feed with cursor pagination and server-side filters are implemented and tested. The frontend pages (Phase 7) and final delivery material (Phase 8) are in progress. See [Current status and scope](#current-status-and-scope).
+> Registration/login, social-account linking, both platform adapters, sync, the merged feed with cursor pagination and server-side filters, and the finished web pages are implemented and tested. Final delivery material (Phase 8) is in progress. See [Current status and scope](#current-status-and-scope).
 
 ## Contents
 
@@ -108,7 +108,7 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 
 ## Current status and scope
 
-### Implemented (Phases 1–6)
+### Implemented (Phases 1–7)
 
 - Express API and React/Vite frontend scaffold.
 - Prisma schema and SQLite development database.
@@ -130,15 +130,45 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 - **Phase 5:** `POST /api/sync` fetches all linked accounts in parallel (`Promise.allSettled`), refreshes expired Bluesky tokens, upserts posts without duplicates, and skips accounts synced less than 60 seconds ago. `GET /api/feed` returns the merged feed newest first with cursor pagination.
 - **Phase 6:** server-side filters on `GET /api/feed`: inclusive date range, author (case-insensitive partial match on name or handle), account, and platform, combined with AND.
 - Unit tests for both adapters (saved sample payloads) and the feed query logic, plus an integration test of the sync → feed flow on a real SQLite database.
+- **Phase 7:** the web pages, described in [The web app (frontend)](#the-web-app-frontend):
+  - sign-in and registration;
+  - account connection, with Mastodon OAuth and a Bluesky app-password form;
+  - the merged feed, with Refresh, filters kept in the URL, "Load more", and photo, video (HLS) and GIF playback;
+  - loading, empty and error states.
 
 ### Not implemented yet
 
 | Planned phase | Features |
 |---|---|
-| Phase 7 — Frontend | Registration, login, connect-account, and feed pages |
 | Phase 8 — Quality and delivery | Final documentation, architecture write-up for the report, and demo script (Docker is out of scope) |
 
-**Frontend note:** The current React page is still a connectivity/status placeholder. Linking, sync, and the feed all work through the API (see [Connecting social accounts](#connecting-social-accounts)), but the finished screens are part of Phase 7. Mastodon OAuth returns to `/connect`; that route is not yet a finished UI page.
+## The web app (frontend)
+
+| Page | Route | What it does |
+|---|---|---|
+| Sign in / Register | `/login`, `/register` | Creates the app session. After registering, the user is sent to `/connect`. Signed-out users who open a protected page are sent here and returned afterwards. |
+| Accounts | `/connect` | Lists linked accounts with **Disconnect**. Has a Mastodon form (instance domain → the instance's own login page) and a Bluesky form (handle + app password). Shows the result of the Mastodon OAuth redirect. |
+| Feed | `/feed` (and `/`) | Story-style row of linked accounts (tap one to filter by it), a search box for the author, and a filter panel with the date range and platform. Posts are newest first, 20 at a time, with **Load more**. **Refresh** (top right) runs a sync; the feed also syncs once when it opens. |
+
+How it works:
+
+- **Filters live in the URL query string** (for example `/feed?platform=bluesky&author=jane`), so a filtered view survives a reload and can be bookmarked. The author box waits 350 ms after typing before it searches.
+- **Every filter is applied by the server** (`GET /api/feed`), so "Load more" continues the same filtered list.
+- **Media:**
+  - photos open the original when clicked;
+  - GIFs play as silent loops;
+  - Bluesky videos (`.m3u8` HLS streams) play with **hls.js**, which is only downloaded when a video is first shown (Safari plays HLS natively).
+- **Post text is rendered as text, never as HTML.** Links are turned into safe React `<a>` elements, so a post cannot inject markup.
+- **Session handling:** `AuthContext` asks `GET /api/auth/me` on start. Any `401` from the API (session expired) signs the user out and sends them to the sign-in page.
+- **Sync results:** if an account fails or needs reconnecting, a small summary under the filters says so, with a link to the Accounts page.
+
+Design ("Soft Sky"):
+
+- white cards on a pale-blue background, with one blue accent (`#2f7ff6`) and the platform colours (Mastodon `#6364ff`, Bluesky `#0a7aff`) used only for badges and marks;
+- rounded 26 px cards and a floating navigation pill at the bottom;
+- fonts: Onest for text and Instrument Serif for page titles, self-hosted through `@fontsource` (no external font requests);
+- all colours, radii and shadows are CSS variables at the top of `frontend/src/index.css`;
+- layout adapts at 720 px and 420 px; animations turn off when the system asks for reduced motion.
 
 ## Technology stack
 
@@ -155,7 +185,8 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 | Backend tests | Vitest + Supertest |
 | Frontend | React 19 + Vite 7 + TypeScript |
 | Routing | React Router 7 |
-| Styling | Plain CSS |
+| Styling | Plain CSS (custom properties), fonts via `@fontsource` |
+| Video playback | hls.js (Bluesky HLS streams), loaded on demand |
 
 The project uses the dependency versions recorded in the root `package-lock.json`. Use `npm ci` so every teammate installs the same locked dependency versions.
 
@@ -193,10 +224,16 @@ social-media-integrator/
 │   ├── tsconfig.json
 │   └── vitest.config.ts     # "unit" and "integration" test projects
 ├── frontend/
+│   ├── public/favicon.svg
 │   ├── src/
-│   │   ├── lib/             # Frontend API client
-│   │   ├── App.tsx
-│   │   └── main.tsx
+│   │   ├── auth/            # AuthContext: current user, login/register/logout
+│   │   ├── components/      # PostCard, MediaGrid, HlsVideo, FilterBar, AccountRail, Layout, ...
+│   │   ├── lib/             # API client, typed endpoints, formatting, debounce hook
+│   │   ├── pages/           # AuthPage, ConnectPage, FeedPage, NotFoundPage
+│   │   ├── App.tsx          # Routes
+│   │   ├── index.css        # The whole design: tokens + component styles
+│   │   ├── main.tsx         # Entry: fonts, AuthProvider, router
+│   │   └── types.ts         # Types mirroring the API responses
 │   ├── .env.example
 │   ├── package.json
 │   └── vite.config.ts
@@ -327,7 +364,7 @@ Open:
 http://localhost:5173
 ```
 
-At this phase, the page should show that the API is reachable. The finished application pages will be implemented in Phase 7.
+You are sent to the sign-in page. Create an account, then link Mastodon and/or Bluesky on the Accounts page; the feed loads after that.
 
 ## Environment variables
 
@@ -363,11 +400,13 @@ Do not put secrets in frontend environment variables. Vite variables are exposed
 
 ## Connecting social accounts
 
-The account-linking API is implemented, but the finished account connection page (Phase 7) is not. For now, use the browser console at `http://localhost:5173` (the session cookie is then stored by the browser), or curl with a cookie file. Each account only needs to be linked once; after that, [fetch posts](#fetching-and-viewing-posts) with sync.
+**In the app:** sign in, open **Accounts** (the link icon in the bottom bar), and use the Mastodon or Bluesky form. Each account only needs to be linked once; the feed then syncs it.
+
+The rest of this section shows the same steps through the API (browser console or curl), which is useful for testing and debugging.
 
 ### Mastodon
 
-1. Sign in to the application first. Since the frontend login page is not built yet, you can create a session from the browser console while `http://localhost:5173` is open:
+1. Sign in to the application first (in the app, or from the browser console while `http://localhost:5173` is open):
 
    ```javascript
    await fetch('/api/auth/register', {
@@ -405,7 +444,7 @@ const result = await fetch(
 window.location.assign(result.authorizeUrl);
 ```
 
-After approval, the callback redirects to the frontend with a status query parameter. The Phase 7 UI will display a friendly result; for now, verify the account using `GET /api/accounts`.
+After approval, the callback redirects to `/connect` with a status query parameter (`?linked=mastodon` or `?error=<code>`). The Accounts page shows it as a message and removes it from the address bar.
 
 ### Bluesky
 
@@ -447,7 +486,7 @@ The endpoint removes the account belonging to the signed-in user. It also attemp
 
 ### Fetching and viewing posts
 
-After linking, fetch the newest posts and read the merged feed. In the browser console:
+In the app, the Feed page does this for you (and the **Refresh** button runs a sync). Through the API, in the browser console:
 
 ```javascript
 // Refresh: fetch and save the newest posts of every linked account.
@@ -659,14 +698,14 @@ Never commit `.env` files, database files, access tokens, app passwords, or gene
 | A test run aborts with `Channel closed` / `ERR_IPC_CHANNEL_CLOSED` and no test failed | A known, intermittent Vitest worker problem on Windows (it also happened before Phase 4). Run `npm test` again. The config uses a single worker to make it rare. |
 | Sync returns `RECONNECT_REQUIRED` or `TOKEN_EXPIRED` | The platform no longer accepts the stored tokens (expired, revoked, or the app password was deleted). Link the account again. |
 | Sync returns `skipped` | That account was synced less than 60 seconds ago. Wait a minute and sync again. |
-| The feed is empty after linking | Run `POST /api/sync` first; the feed only shows posts already saved by a sync. |
+| The feed is empty after linking | Press **Refresh** (or run `POST /api/sync`); the feed only shows posts already saved by a sync. If an account was synced less than 60 seconds ago it is skipped, so wait a minute. |
+| A Bluesky video shows "Video unavailable" | The HLS stream could not be loaded (network, or the video was deleted). The **View on Bluesky** link opens the original. |
 | A linked account does not appear | Call `GET /api/accounts` using the same signed-in user's session. Check the backend response for an error. |
 
 ## Next phases
 
 The planned development sequence is:
 
-1. **Phase 7 — Frontend:** build the authentication, account connection, and feed pages.
-2. **Phase 8 — Quality and delivery:** security review, final documentation, architecture write-up, and the demo materials.
+1. **Phase 8 — Quality and delivery:** security review, final documentation, architecture write-up, and the demo materials.
 
 Please keep this README updated as features are merged. In particular, move items from the planned section to the implemented section only when the code and tests support them.
