@@ -2,9 +2,9 @@
 
 A read-only web application that connects **Mastodon** and **Bluesky** accounts. The goal is to bring posts from both platforms into one chronological feed, with filters for date, author, and account.
 
-> **Project status: Phase 3 of 8 — Social Account Linking**
+> **Project status: Phase 6 of 8 — backend complete**
 >
-> User registration, login/session handling, and social-account linking are implemented. Feed adapters, synchronization, filtering, and the finished feed interface are planned for later phases. See [Current status and scope](#current-status-and-scope) before expecting those features to work.
+> Registration/login, social-account linking, both platform adapters, sync, and the merged feed with cursor pagination and server-side filters are implemented and tested. The frontend pages (Phase 7) and final delivery material (Phase 8) are in progress. See [Current status and scope](#current-status-and-scope).
 
 ## Contents
 
@@ -82,7 +82,7 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 
 ## Current status and scope
 
-### Implemented in the current Phase 3 codebase
+### Implemented (Phases 1–6)
 
 - Express API and React/Vite frontend scaffold.
 - Prisma schema and SQLite development database.
@@ -100,14 +100,15 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 - Account responses omit social access tokens and refresh tokens.
 - Input validation, typed API errors, rate limiting, Helmet, restricted CORS, and Mastodon instance host checks.
 - Backend tests for authentication, account linking, refresh behavior, encryption, and Mastodon instance validation.
+- **Phase 4:** Mastodon and Bluesky adapters that fetch the home timeline and convert it into the shared `Post` model, including images, videos (Bluesky HLS), GIFs, reposts/boosts, and content warnings. Malformed posts are skipped instead of failing the page.
+- **Phase 5:** `POST /api/sync` fetches all linked accounts in parallel (`Promise.allSettled`), refreshes expired Bluesky tokens, upserts posts without duplicates, and skips accounts synced less than 60 seconds ago. `GET /api/feed` returns the merged feed newest first with cursor pagination.
+- **Phase 6:** server-side filters on `GET /api/feed`: inclusive date range, author (case-insensitive partial match on name or handle), account, and platform, combined with AND.
+- Unit tests for both adapters (saved sample payloads) and the feed query logic, plus an integration test of the sync → feed flow on a real SQLite database.
 
 ### Not implemented yet
 
 | Planned phase | Features |
 |---|---|
-| Phase 4 — Platform adapters | Fetch posts and normalize Mastodon/Bluesky payloads into the shared `Post` type |
-| Phase 5 — Sync and aggregation | Fetch accounts in parallel, save posts, and provide a merged chronological feed |
-| Phase 6 — Filtering | Server-side date, author, account, and platform filters |
 | Phase 7 — Frontend | Registration, login, connect-account, and feed pages |
 | Phase 8 — Quality and delivery | Full integration coverage, final documentation, deployment setup, architecture report, and demo script |
 
@@ -421,6 +422,40 @@ All routes are relative to `http://localhost:4000`.
 | `GET` | `/api/connect/mastodon/start?instance=` | Yes | Start Mastodon OAuth; returns `{ "authorizeUrl": "..." }` |
 | `GET` | `/api/connect/mastodon/callback` | Yes | Complete Mastodon OAuth |
 | `POST` | `/api/connect/bluesky` | Yes | Link Bluesky using `{ "identifier": "...", "appPassword": "..." }` |
+| `POST` | `/api/sync` | Yes | Fetch the newest posts of every linked account and save them; returns one result per account |
+| `GET` | `/api/feed?from=&to=&author=&account=&platform=&cursor=&limit=` | Yes | One page of the merged feed: `{ "posts": [...], "nextCursor": "..." or null }` |
+
+### Sync and feed
+
+`POST /api/sync` always answers `200` with one entry per linked account, because one failing platform is a normal outcome, not a server error:
+
+```json
+{
+  "results": [
+    { "accountId": "...", "platform": "mastodon", "handle": "@jane@mastodon.social", "status": "ok", "fetched": 40 },
+    { "accountId": "...", "platform": "bluesky", "handle": "@jane.bsky.social", "status": "error", "fetched": 0,
+      "error": { "code": "RECONNECT_REQUIRED", "message": "Bluesky session expired, please reconnect" } }
+  ]
+}
+```
+
+`status` is `ok`, `skipped` (synced less than 60 seconds ago), or `error`.
+
+`GET /api/feed` parameters (all optional, combined with AND):
+
+| Parameter | Meaning |
+|---|---|
+| `from`, `to` | Inclusive bounds. `YYYY-MM-DD` means the whole day in UTC; a full ISO 8601 timestamp is also accepted |
+| `author` | Case-insensitive partial match on author name or handle |
+| `account` | A linked account id (from `GET /api/accounts`) |
+| `platform` | `mastodon` or `bluesky` |
+| `limit` | Page size, 1–50, default 20 |
+| `cursor` | The `nextCursor` from the previous page. `nextCursor: null` means there are no more posts |
+
+```bash
+curl -b cookies.txt -X POST http://localhost:4000/api/sync
+curl -b cookies.txt "http://localhost:4000/api/feed?author=jane&from=2026-12-01&limit=20"
+```
 
 ### App authentication examples
 
@@ -474,7 +509,12 @@ Run commands from the repository root.
 npm test
 ```
 
-The current Vitest suite includes tests for:
+The suite has two parts, run one after the other by `npm test`:
+
+- **Unit tests** (`npm run test:unit --workspace backend`) use a fake in-memory Prisma client and mocked HTTP.
+- **Integration tests** (`npm run test:integration --workspace backend`) create `backend/prisma/test.db` from the committed migrations and run the real sync → feed flow through HTTP. Only the platform adapters are faked.
+
+The tests cover:
 
 - Registration and login behavior.
 - API routing and error handling.
@@ -482,8 +522,11 @@ The current Vitest suite includes tests for:
 - Bluesky token refresh behavior.
 - AES-256-GCM encryption and decryption.
 - Mastodon instance validation and SSRF protections.
+- Both platform adapters, using saved sample payloads in `backend/tests/fixtures/`.
+- Feed query validation, cursor encoding, and filter building.
+- Sync and feed end to end: merging, duplicates, the 60-second cooldown, failure isolation, token refresh, pagination, every filter, and user isolation.
 
-The current tests use a fake Prisma client and mocked HTTP requests. They do not require real Mastodon or Bluesky credentials. There is no frontend test suite yet.
+The tests use a fake Prisma client and mocked HTTP requests. They do not require real Mastodon or Bluesky credentials. There is no frontend test suite yet.
 
 Run tests in watch mode:
 
@@ -536,16 +579,14 @@ Never commit `.env` files, database files, access tokens, app passwords, or gene
 | Mastodon callback fails | Check that `BACKEND_PUBLIC_URL` matches the URL used to build the registered redirect URI and that the browser still has the application session cookie. |
 | Mastodon instance is rejected | Enter a valid public instance domain. Private, local, or unresolved hosts are intentionally blocked. |
 | Bluesky login is rejected | Use a Bluesky app password, not the main account password. Check the handle and app-password format. |
+| A test run aborts with `Channel closed` / `ERR_IPC_CHANNEL_CLOSED` and no test failed | A known, intermittent Vitest worker problem on Windows (it also happened before Phase 4). Run `npm test` again. The config uses a single worker to make it rare. |
 | A linked account does not appear | Call `GET /api/accounts` using the same signed-in user's session. Check the backend response for an error. |
 
 ## Next phases
 
 The planned development sequence is:
 
-1. **Phase 4 — Platform adapters:** fetch and normalize posts from Mastodon and Bluesky.
-2. **Phase 5 — Sync and aggregation:** synchronize linked accounts and create the merged feed.
-3. **Phase 6 — Filtering:** implement date, author, account, and platform filters.
-4. **Phase 7 — Frontend:** build the authentication, account connection, and feed pages.
-5. **Phase 8 — Quality and delivery:** complete integration tests, security review, documentation, and the demo materials.
+1. **Phase 7 — Frontend:** build the authentication, account connection, and feed pages.
+2. **Phase 8 — Quality and delivery:** security review, final documentation, architecture write-up, and the demo materials.
 
 Please keep this README updated as features are merged. In particular, move items from the planned section to the implemented section only when the code and tests support them.
