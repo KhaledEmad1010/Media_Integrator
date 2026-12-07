@@ -38,6 +38,7 @@ describe('Bluesky adapter: mapping (sample payload)', () => {
       createdAt: '2026-12-07T10:00:00.000Z',
       postUrl: 'https://bsky.app/profile/jane.bsky.social/post/3kimg111', // last segment of the at:// URI
       isRepost: false,
+      stats: { replies: 1, reposts: 3, likes: 7 },
     });
 
     // 2) Repost of a video: HLS playlist + thumbnail, original author, who reposted it.
@@ -52,6 +53,7 @@ describe('Bluesky adapter: mapping (sample payload)', () => {
       createdAt: '2026-12-06T12:00:00.000Z', // the ORIGINAL post's time
       isRepost: true,
       repostedBy: '@omar.bsky.social',
+      sensitive: true, // "graphic-media" moderation label -> blurred in the UI
     });
     expect(video).not.toHaveProperty('authorAvatarUrl');
 

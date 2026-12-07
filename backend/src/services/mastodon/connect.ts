@@ -59,9 +59,9 @@ export async function completeMastodonConnect(userId: string, code: string, stat
   if (!app) throw invalidState();
 
   const accessToken = await exchangeCode(instanceUrl, app, code);
-  const acct = await verifyCredentials(instanceUrl, accessToken);
+  const { acct, displayName, avatarUrl } = await verifyCredentials(instanceUrl, accessToken);
   // Local users come back as "jane"; we always store "@jane@instance".
   const handle = `@${acct.includes('@') ? acct : `${acct}@${host}`}`;
 
-  return upsertLinkedAccount({ userId, platform: 'mastodon', handle, instanceUrl, accessToken });
+  return upsertLinkedAccount({ userId, platform: 'mastodon', handle, instanceUrl, accessToken, displayName, avatarUrl });
 }

@@ -14,12 +14,16 @@
             { "thumb": "https://cdn.bsky.app/img/feed_thumbnail/b.jpg", "fullsize": "https://cdn.bsky.app/img/feed_fullsize/b.jpg", "alt": "" }
           ]
         },
-        "indexedAt": "2026-12-07T10:00:01.000Z"
+        "indexedAt": "2026-12-07T10:00:01.000Z",
+        "replyCount": 1,
+        "repostCount": 3,
+        "likeCount": 7
       }
     },
     {
       "post": {
         "uri": "at://did:plc:sara/app.bsky.feed.post/3kvid222",
+        "labels": [{ "src": "did:plc:mod", "val": "graphic-media" }],
         "cid": "bafy2",
         "author": { "did": "did:plc:sara", "handle": "sara.bsky.social", "displayName": "", "avatar": null },
         "record": { "$type": "app.bsky.feed.post", "text": "My video", "createdAt": "2026-12-06T12:00:00.000Z" },

@@ -19,6 +19,9 @@ export type MediaItem = {
   alt?: string;
 };
 
+// Read-only engagement counts as reported by the platform at the last sync.
+export type PostStats = { replies: number; reposts: number; likes: number };
+
 export type Post = {
   id: string; // namespaced, e.g. "mastodon:1098765" or "bluesky:at://did.../app.bsky.feed.post/3k..."
   platform: Platform;
@@ -32,4 +35,7 @@ export type Post = {
   postUrl: string; // link to the original post
   isRepost: boolean;
   repostedBy?: string;
+  contentWarning?: string; // Mastodon spoiler text: the UI hides the body behind it
+  sensitive?: boolean; // true = blur media until the user chooses to show it
+  stats?: PostStats;
 };

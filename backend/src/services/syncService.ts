@@ -31,10 +31,23 @@ export async function syncUser(
   const settled = await Promise.allSettled(rows.map((row) => syncAccount(row, registry, now)));
 
   // `settled` has the same order as `rows`, so index i belongs to rows[i].
-  return rows.map((row, i) => {
+  const results = rows.map((row, i) => {
     const outcome = settled[i];
     return outcome?.status === 'fulfilled' ? outcome.value : errorResult(row, outcome?.reason);
   });
+
+  // Remember failures on the account, so the Accounts page can say "Session expired"
+  // even later. (A successful sync clears it in syncAccount; reconnecting clears it too.)
+  await Promise.all(
+    results
+      .filter((r) => r.status === 'error')
+      .map((r) =>
+        prisma.linkedAccount
+          .update({ where: { id: r.accountId }, data: { syncError: r.error?.code ?? 'SYNC_FAILED' } })
+          .catch(() => undefined), // the account may have been unlinked meanwhile
+      ),
+  );
+  return results;
 }
 
 // Sync ONE account: cooldown check -> refresh token if needed -> fetch -> save.
@@ -69,7 +82,7 @@ async function syncAccount(row: AccountRow, registry: AdapterRegistry, now: Date
   const posts = result.posts.map((post) => ({ ...post, accountId: account.id, platform: account.platform }));
   const fetched = await upsertPosts(account.userId, posts);
 
-  await prisma.linkedAccount.update({ where: { id: account.id }, data: { lastSyncedAt: now } });
+  await prisma.linkedAccount.update({ where: { id: account.id }, data: { lastSyncedAt: now, syncError: null } });
   return { accountId, platform, handle, status: 'ok', fetched };
 }
 

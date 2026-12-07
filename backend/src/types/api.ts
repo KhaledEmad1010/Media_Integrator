@@ -34,4 +34,8 @@ export type PublicAccount = {
   handle: string;
   instanceUrl: string | null;
   lastSyncedAt: string | null; // ISO 8601
+  displayName: string | null;
+  avatarUrl: string | null;
+  // Error code of the last failed sync (e.g. RECONNECT_REQUIRED), null when healthy.
+  syncError: string | null;
 };

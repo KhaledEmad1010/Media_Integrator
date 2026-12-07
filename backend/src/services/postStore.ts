@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { MEDIA_TYPES, PLATFORMS, type MediaItem, type Post } from '../types/post';
+import { MEDIA_TYPES, PLATFORMS, type MediaItem, type Post, type PostStats } from '../types/post';
 
 // The only module that converts between the unified `Post` and a database row.
 // Sync writes through it, the feed reads through it.
@@ -21,6 +21,11 @@ export type PostRow = {
   postUrl: string;
   isRepost: boolean;
   repostedBy: string | null;
+  contentWarning: string | null;
+  sensitive: boolean;
+  replyCount: number | null;
+  repostCount: number | null;
+  likeCount: number | null;
   fetchedAt: Date;
 };
 
@@ -45,6 +50,13 @@ export function parseMedia(json: string): MediaItem[] {
   }
 }
 
+// Three nullable count columns -> one optional object (all three or nothing).
+function toStats(row: Pick<PostRow, 'replyCount' | 'repostCount' | 'likeCount'>): PostStats | undefined {
+  const { replyCount, repostCount, likeCount } = row;
+  if (replyCount === null || repostCount === null || likeCount === null) return undefined;
+  return { replies: replyCount, reposts: repostCount, likes: likeCount };
+}
+
 // Database row -> Post (what the API returns). Built field by field, so
 // internal columns (pk, userId, fetchedAt) never reach the browser.
 export function toPost(row: PostRow): Post {
@@ -61,6 +73,9 @@ export function toPost(row: PostRow): Post {
     postUrl: row.postUrl,
     isRepost: row.isRepost,
     repostedBy: row.repostedBy ?? undefined,
+    ...(row.contentWarning && { contentWarning: row.contentWarning }),
+    ...(row.sensitive && { sensitive: true }),
+    ...(toStats(row) && { stats: toStats(row) }),
   };
 }
 
@@ -75,6 +90,11 @@ function mutableColumns(post: Post) {
     postUrl: post.postUrl,
     isRepost: post.isRepost,
     repostedBy: post.repostedBy ?? null,
+    contentWarning: post.contentWarning ?? null,
+    sensitive: post.sensitive ?? false,
+    replyCount: post.stats?.replies ?? null,
+    repostCount: post.stats?.reposts ?? null,
+    likeCount: post.stats?.likes ?? null,
   };
 }
 

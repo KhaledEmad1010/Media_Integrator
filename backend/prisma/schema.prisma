@@ -35,6 +35,9 @@ model LinkedAccount {
   did             String? // Bluesky DID
   createdAt       DateTime  @default(now())
   lastSyncedAt    DateTime?
+  displayName     String? // shown on the Accounts page (best effort, from the platform profile)
+  avatarUrl       String?
+  syncError       String? // error code of the last failed sync (e.g. RECONNECT_REQUIRED); null when healthy
   posts           Post[]
 
   // The same social account cannot be linked twice by the same user.
@@ -62,6 +65,12 @@ model Post {
   postUrl         String
   isRepost        Boolean       @default(false)
   repostedBy      String?
+  contentWarning  String? // Mastodon spoiler text; the UI hides the post body behind it
+  sensitive       Boolean       @default(false) // media marked sensitive / adult-content labels: blurred
+  // Read-only engagement counts at the time of the last sync (null = not reported).
+  replyCount      Int?
+  repostCount     Int?
+  likeCount       Int?
   fetchedAt       DateTime      @default(now())
 
   // Upsert key: the same post never appears twice for one user.

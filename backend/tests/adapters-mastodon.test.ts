@@ -44,6 +44,7 @@ describe('Mastodon adapter: mapping (sample payload)', () => {
       createdAt: '2026-12-07T10:00:00.000Z',
       postUrl: 'https://mastodon.social/@jane/113500000000000003',
       isRepost: false,
+      stats: { replies: 2, reposts: 5, likes: 11 }, // read-only counts
     });
 
     // 2) Boost: shows the ORIGINAL post (author, date, media) and who boosted it.
@@ -62,13 +63,18 @@ describe('Mastodon adapter: mapping (sample payload)', () => {
       repostedBy: '@omar@mastodon.social',
     });
 
-    // 3) Content warning kept visible, gifv -> gif, audio skipped, name falls back to username.
+    // 3) Content warning kept as its own field (the UI hides the body behind it),
+    //    gifv -> gif, audio skipped, name falls back to username.
     expect(posts[2]).toMatchObject({
       authorName: 'lee',
-      text: 'CW: Movie ending\n\nspoilers inside',
+      text: 'spoilers inside',
+      contentWarning: 'Movie ending',
+      sensitive: true,
       media: [{ type: 'gif', url: 'https://files.mastodon.social/media/dance.mp4', previewUrl: 'https://files.mastodon.social/media/small/dance.png' }],
     });
     expect(posts[2]).not.toHaveProperty('authorAvatarUrl');
+    expect(posts[0]).not.toHaveProperty('contentWarning');
+    expect(posts[2]).not.toHaveProperty('stats'); // counts missing -> no stats at all
   });
 });
 

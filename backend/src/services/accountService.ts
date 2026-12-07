@@ -23,6 +23,9 @@ export type AccountRow = {
   did: string | null;
   createdAt: Date;
   lastSyncedAt: Date | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  syncError: string | null;
 };
 
 const platformSchema = z.enum(PLATFORMS);
@@ -36,6 +39,9 @@ export function toPublicAccount(row: AccountRow): PublicAccount {
     handle: row.handle,
     instanceUrl: row.instanceUrl ?? null,
     lastSyncedAt: row.lastSyncedAt ? row.lastSyncedAt.toISOString() : null,
+    displayName: row.displayName ?? null,
+    avatarUrl: row.avatarUrl ?? null,
+    syncError: row.syncError ?? null,
   };
 }
 
@@ -74,6 +80,8 @@ type LinkInput = {
   accessToken: string;
   refreshToken?: string;
   tokenExpiresAt?: Date;
+  displayName?: string;
+  avatarUrl?: string;
 };
 
 // Create the link, or refresh its tokens if this user already linked this exact
@@ -85,6 +93,9 @@ export async function upsertLinkedAccount(input: LinkInput): Promise<PublicAccou
     accessTokenEnc: encrypt(input.accessToken),
     refreshTokenEnc: input.refreshToken ? encrypt(input.refreshToken) : null,
     tokenExpiresAt: input.tokenExpiresAt ?? null,
+    displayName: input.displayName ?? null,
+    avatarUrl: input.avatarUrl ?? null,
+    syncError: null, // (re)connecting fixes a "please reconnect" state
   };
   const { userId, platform, handle } = input;
   const row: AccountRow = await prisma.linkedAccount.upsert({

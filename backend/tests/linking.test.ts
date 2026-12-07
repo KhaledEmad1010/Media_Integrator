@@ -37,7 +37,7 @@ async function signedInAgent() {
 const mastodonRoutes = (acct = 'jane') => [
   { method: 'POST', url: 'https://mastodon.social/api/v1/apps', reply: () => ({ json: { client_id: 'CID', client_secret: 'CLIENT-SECRET' } }) },
   { method: 'POST', url: 'https://mastodon.social/oauth/token', reply: () => ({ json: { access_token: 'MASTO-ACCESS-TOKEN' } }) },
-  { method: 'GET', url: 'https://mastodon.social/api/v1/accounts/verify_credentials', reply: () => ({ json: { acct } }) },
+  { method: 'GET', url: 'https://mastodon.social/api/v1/accounts/verify_credentials', reply: () => ({ json: { acct, display_name: 'Jane Doe', avatar: 'https://files.mastodon.social/jane.png' } }) },
   { method: 'POST', url: 'https://mastodon.social/oauth/revoke', reply: () => ({ json: {} }) },
 ];
 
@@ -114,7 +114,16 @@ describe('Mastodon OAuth: callback', () => {
     const list = await agent.get('/api/accounts');
     expect(list.status).toBe(200);
     expect(list.body.accounts).toEqual([
-      { id: expect.any(String), platform: 'mastodon', handle: '@jane@mastodon.social', instanceUrl: 'https://mastodon.social', lastSyncedAt: null },
+      {
+        id: expect.any(String),
+        platform: 'mastodon',
+        handle: '@jane@mastodon.social',
+        instanceUrl: 'https://mastodon.social',
+        lastSyncedAt: null,
+        displayName: 'Jane Doe', // from verify_credentials
+        avatarUrl: 'https://files.mastodon.social/jane.png',
+        syncError: null,
+      },
     ]);
     expect(JSON.stringify(list.body)).not.toMatch(/token|MASTO-ACCESS|Enc/i);
 
@@ -195,6 +204,21 @@ describe('Bluesky login', () => {
     expect(stored.tokenExpiresAt.getTime()).toBe(2_000_000_000 * 1000);
     expect(JSON.stringify(db())).not.toContain(APP_PASSWORD);
     expect(JSON.stringify(res.body)).not.toContain('REFRESH-JWT');
+  });
+
+  it('also saves the display name and avatar from the Bluesky profile', async () => {
+    mockFetch([
+      { method: 'POST', url, reply: sessionReply },
+      {
+        method: 'GET',
+        url: /app\.bsky\.actor\.getProfile\?actor=did%3Aplc%3Aabc$/,
+        reply: () => ({ json: { did: 'did:plc:abc', displayName: 'Jane B', avatar: 'https://cdn.bsky.app/jane.jpg' } }),
+      },
+    ]);
+    const agent = await signedInAgent();
+    const res = await agent.post('/api/connect/bluesky').send({ identifier: 'jane.bsky.social', appPassword: APP_PASSWORD });
+    expect(res.status).toBe(201);
+    expect(res.body.account).toMatchObject({ displayName: 'Jane B', avatarUrl: 'https://cdn.bsky.app/jane.jpg', syncError: null });
   });
 
   it('refuses anything that is not shaped like an app password, before contacting Bluesky', async () => {

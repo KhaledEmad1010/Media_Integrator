@@ -28,6 +28,10 @@ const postViewSchema = z.object({
   author: profileSchema,
   record: z.looseObject({ text: z.string().default(''), createdAt: z.string().optional() }),
   embed: embedSchema.optional(),
+  replyCount: z.number().int().nonnegative().optional(),
+  repostCount: z.number().int().nonnegative().optional(),
+  likeCount: z.number().int().nonnegative().optional(),
+  labels: z.array(z.looseObject({ val: z.string() })).optional(), // moderation labels
   // When Bluesky's servers saw the post (trusted clock). Must be a valid date:
   // it is the fallback when the author's createdAt is not.
   indexedAt: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'invalid date'),
@@ -106,6 +110,15 @@ function toMedia(embed: z.infer<typeof embedSchema> | undefined): MediaItem[] {
 
 // --- Mapping ------------------------------------------------------------------
 
+// Bluesky moderation labels for adult or graphic content: the UI blurs such posts.
+const SENSITIVE_LABELS = new Set(['porn', 'sexual', 'nudity', 'graphic-media', 'gore']);
+const isSensitive = (post: BlueskyFeedItem['post']) => post.labels?.some((l) => SENSITIVE_LABELS.has(l.val)) ?? false;
+
+function stats(post: BlueskyFeedItem['post']): Post['stats'] {
+  const { replyCount: replies, repostCount: reposts, likeCount: likes } = post;
+  return replies !== undefined && reposts !== undefined && likes !== undefined ? { replies, reposts, likes } : undefined;
+}
+
 // "handle.invalid" means Bluesky could not verify the handle; the DID still works.
 const profileId = (p: z.infer<typeof profileSchema>) => (p.handle === 'handle.invalid' ? p.did : p.handle);
 
@@ -138,6 +151,8 @@ export function mapBlueskyItem(item: BlueskyFeedItem, account: LinkedAccount): P
     postUrl: `https://bsky.app/profile/${author}/post/${rkey}`,
     isRepost: repostedBy !== undefined,
     ...(repostedBy && { repostedBy }),
+    ...(isSensitive(post) && { sensitive: true }),
+    ...(stats(post) && { stats: stats(post) }),
   };
 }
 

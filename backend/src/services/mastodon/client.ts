@@ -12,7 +12,12 @@ export type MastodonAppCreds = { clientId: string; clientSecret: string; redirec
 
 const appSchema = z.object({ client_id: z.string().min(1), client_secret: z.string().min(1) });
 const tokenSchema = z.object({ access_token: z.string().min(1) });
-const credentialsSchema = z.object({ acct: z.string().min(1) });
+const credentialsSchema = z.object({
+  acct: z.string().min(1),
+  display_name: z.string().nullish(),
+  avatar: z.string().nullish(),
+});
+export type MastodonProfile = { acct: string; displayName?: string; avatarUrl?: string };
 
 // POST /api/v1/apps: registers this application on one instance.
 export async function registerApp(instanceUrl: string, redirectUri: string) {
@@ -51,8 +56,9 @@ export async function exchangeCode(instanceUrl: string, app: MastodonAppCreds, c
 }
 
 // GET /api/v1/accounts/verify_credentials: tells us WHO just authorized us.
-// Returns `acct`: "jane" for local users, "jane@other.social" for remote ones.
-export async function verifyCredentials(instanceUrl: string, accessToken: string): Promise<string> {
+// Returns `acct` ("jane" for local users, "jane@other.social" for remote ones)
+// plus the display name and avatar shown on the Accounts page.
+export async function verifyCredentials(instanceUrl: string, accessToken: string): Promise<MastodonProfile> {
   const { status, body } = await requestJson(`${instanceUrl}/api/v1/accounts/verify_credentials`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -60,7 +66,8 @@ export async function verifyCredentials(instanceUrl: string, accessToken: string
   if (status !== 200 || !parsed.success) {
     throw new AppError(502, 'MASTODON_VERIFY_FAILED', 'Could not read your Mastodon profile');
   }
-  return parsed.data.acct;
+  const { acct, display_name, avatar } = parsed.data;
+  return { acct, ...(display_name && { displayName: display_name }), ...(avatar && { avatarUrl: avatar }) };
 }
 
 // POST /oauth/revoke: best effort when unlinking. Never throws on a non-2xx.

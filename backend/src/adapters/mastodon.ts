@@ -35,6 +35,10 @@ const statusCoreSchema = z.object({
   created_at: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'invalid date'),
   content: z.string(),
   spoiler_text: z.string().nullish(), // content warning
+  sensitive: z.boolean().nullish(), // media marked sensitive by the author
+  replies_count: z.number().int().nonnegative().nullish(),
+  reblogs_count: z.number().int().nonnegative().nullish(),
+  favourites_count: z.number().int().nonnegative().nullish(),
   url: z.string().nullish(),
   uri: z.string(),
   account: accountSchema,
@@ -72,6 +76,12 @@ function toMedia(attachments: StatusCore['media_attachments']): MediaItem[] {
   return media;
 }
 
+// Counts are read-only information; only set when Mastodon reported all three.
+function stats(s: StatusCore): Post['stats'] {
+  const { replies_count: replies, reblogs_count: reposts, favourites_count: likes } = s;
+  return replies != null && reposts != null && likes != null ? { replies, reposts, likes } : undefined;
+}
+
 // One Mastodon status -> one Post.
 // A boost (reblog) arrives as a wrapper status whose `reblog` field holds the
 // original post. We show the ORIGINAL (its author, text, media, date) and record
@@ -89,8 +99,11 @@ export function mapMastodonStatus(status: MastodonStatus, account: LinkedAccount
     authorName: original.account.display_name || original.account.username || original.account.acct,
     authorHandle: fullHandle(original.account.acct, instanceHost),
     ...(original.account.avatar && { authorAvatarUrl: original.account.avatar }),
-    // Content warnings are shown as a first line, so the text is never silently hidden.
-    text: warning ? `CW: ${warning}\n\n${body}` : body,
+    text: body,
+    // The UI shows the warning and hides the body until the user clicks "Show".
+    ...(warning && { contentWarning: warning }),
+    ...((original.sensitive || warning) && { sensitive: true }),
+    ...(stats(original) && { stats: stats(original) }),
     media: toMedia(original.media_attachments),
     createdAt: new Date(original.created_at).toISOString(),
     postUrl: original.url ?? original.uri,

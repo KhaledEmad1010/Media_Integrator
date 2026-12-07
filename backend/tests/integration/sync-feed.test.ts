@@ -252,6 +252,45 @@ describe('sync -> feed (integration)', () => {
     expect(bluesky.fetchPosts).not.toHaveBeenCalled();
   });
 
+  it('remembers a failed sync on the account (for the Accounts page) and clears it once it works again', async () => {
+    let failing = true;
+    const bluesky = fakeAdapter('bluesky', async () => {
+      if (failing) throw new AppError(409, 'RECONNECT_REQUIRED', 'Bluesky session expired, please reconnect');
+      return { posts: [] };
+    });
+    const app = createApp({ adapters: registry(fakeAdapter('mastodon', returns([])), bluesky) });
+    const { agent, userId } = await signIn(app);
+    await linkBluesky(userId);
+
+    await agent.post('/api/sync');
+    expect((await agent.get('/api/accounts')).body.accounts[0]).toMatchObject({ syncError: 'RECONNECT_REQUIRED' });
+
+    failing = false;
+    await expireCooldown();
+    await agent.post('/api/sync');
+    expect((await agent.get('/api/accounts')).body.accounts[0]).toMatchObject({ syncError: null });
+  });
+
+  it('stores and returns content warnings, sensitive flags and read-only stats', async () => {
+    const mastodon = fakeAdapter('mastodon', returns([
+      makePost('mastodon', '2026-12-07T10:00:00.000Z', {
+        contentWarning: 'Spoilers', sensitive: true, stats: { replies: 1, reposts: 2, likes: 3 },
+      }),
+      makePost('mastodon', '2026-12-06T10:00:00.000Z'),
+    ]));
+    const app = createApp({ adapters: registry(mastodon, fakeAdapter('bluesky', returns([])) ) });
+    const { agent, userId } = await signIn(app);
+    await linkMastodon(userId);
+    await agent.post('/api/sync');
+
+    const { posts } = (await agent.get('/api/feed')).body;
+    expect(posts[0]).toMatchObject({ contentWarning: 'Spoilers', sensitive: true, stats: { replies: 1, reposts: 2, likes: 3 } });
+    // Absent values are omitted, not null, so the frontend can test `if (post.stats)`.
+    expect(posts[1]).not.toHaveProperty('contentWarning');
+    expect(posts[1]).not.toHaveProperty('sensitive');
+    expect(posts[1]).not.toHaveProperty('stats');
+  });
+
   it('requires a session', async () => {
     const app = createApp();
     expect((await request(app).post('/api/sync')).status).toBe(401);

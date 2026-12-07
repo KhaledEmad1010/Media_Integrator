@@ -5,6 +5,9 @@
     "content": "<p>Hello <a href=\"https://mastodon.social/@bob\" class=\"u-url mention\">@<span>bob</span></a> &amp; friends!</p><p>Second line<br>third line &lt;not a tag&gt; &#128512;</p><script>alert(1)</script>",
     "spoiler_text": "",
     "url": "https://mastodon.social/@jane/113500000000000003",
+    "replies_count": 2,
+    "reblogs_count": 5,
+    "favourites_count": 11,
     "uri": "https://mastodon.social/users/jane/statuses/113500000000000003",
     "account": { "id": "1", "username": "jane", "acct": "jane", "display_name": "Jane Doe", "avatar": "https://files.mastodon.social/avatars/jane.png" },
     "media_attachments": [
