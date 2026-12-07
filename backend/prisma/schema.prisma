@@ -1,6 +1,6 @@
 // Prisma schema. Written to be portable: to move to PostgreSQL, change the
 // datasource provider to "postgresql" and point DATABASE_URL at the server.
-// We avoid SQLite-only features: no enums and no scalar lists (see Post.mediaUrls).
+// We avoid SQLite-only features: no enums and no scalar lists (see Post.media).
 
 generator client {
   provider = "prisma-client-js"
@@ -55,7 +55,9 @@ model Post {
   authorHandle    String
   authorAvatarUrl String?
   text            String
-  mediaUrls       String        @default("[]") // JSON-encoded string[]; avoids SQLite's lack of list columns
+  // JSON-encoded MediaItem[] ({ type, url, previewUrl?, alt? }). A plain string column
+  // works on both SQLite and PostgreSQL; the service layer does JSON.stringify/parse.
+  media           String        @default("[]")
   createdAt       DateTime // original publication time (UTC)
   postUrl         String
   isRepost        Boolean       @default(false)

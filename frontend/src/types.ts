@@ -2,6 +2,16 @@
 
 export type Platform = 'mastodon' | 'bluesky';
 
+export type MediaType = 'image' | 'video' | 'gif';
+
+// For Bluesky videos `url` is an HLS playlist (.m3u8): play it with hls.js.
+export type MediaItem = {
+  type: MediaType;
+  url: string;
+  previewUrl?: string;
+  alt?: string;
+};
+
 export type Post = {
   id: string;
   platform: Platform;
@@ -10,7 +20,7 @@ export type Post = {
   authorHandle: string;
   authorAvatarUrl?: string;
   text: string;
-  mediaUrls: string[];
+  media: MediaItem[];
   createdAt: string; // ISO 8601 UTC
   postUrl: string;
   isRepost: boolean;

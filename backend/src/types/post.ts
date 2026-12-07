@@ -4,6 +4,21 @@
 export const PLATFORMS = ['mastodon', 'bluesky'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
+export const MEDIA_TYPES = ['image', 'video', 'gif'] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+// One photo / video / GIF attached to a post (guideline 5: media support).
+//  - url:        the full-size file. For Bluesky videos this is an HLS playlist
+//                (.m3u8), which the frontend plays with hls.js.
+//  - previewUrl: a thumbnail or poster image, shown before a video loads.
+//  - alt:        the author's alt text, used for accessibility.
+export type MediaItem = {
+  type: MediaType;
+  url: string;
+  previewUrl?: string;
+  alt?: string;
+};
+
 export type Post = {
   id: string; // namespaced, e.g. "mastodon:1098765" or "bluesky:at://did.../app.bsky.feed.post/3k..."
   platform: Platform;
@@ -12,7 +27,7 @@ export type Post = {
   authorHandle: string; // "@jane@mastodon.social" or "@jane.bsky.social"
   authorAvatarUrl?: string;
   text: string; // plain text, HTML stripped
-  mediaUrls: string[];
+  media: MediaItem[]; // empty array for text-only posts
   createdAt: string; // ISO 8601 UTC
   postUrl: string; // link to the original post
   isRepost: boolean;
