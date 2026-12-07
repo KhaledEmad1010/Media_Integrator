@@ -15,6 +15,19 @@ export type MediaItem = {
 // Read-only engagement counts reported by the platform at the last sync.
 export type PostStats = { replies: number; reposts: number; likes: number };
 
+// Link preview card (an article the post links to).
+export type LinkCard = { url: string; title: string; description?: string; imageUrl?: string };
+
+// A post quoted inside another post.
+export type QuotedPost = {
+  authorName: string;
+  authorHandle: string;
+  authorAvatarUrl?: string;
+  text: string;
+  postUrl: string;
+  media: MediaItem[];
+};
+
 export type Post = {
   id: string;
   platform: Platform;
@@ -31,6 +44,8 @@ export type Post = {
   contentWarning?: string; // Mastodon spoiler text: hide the body until "Show"
   sensitive?: boolean; // blur media until the user chooses to see it
   stats?: PostStats;
+  link?: LinkCard; // link preview card
+  quote?: QuotedPost; // the post this one quotes
 };
 
 export type FeedResponse = { posts: Post[]; nextCursor: string | null };

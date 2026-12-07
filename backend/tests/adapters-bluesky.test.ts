@@ -18,9 +18,9 @@ describe('Bluesky adapter: mapping (sample payload)', () => {
     mockFetch([{ method: 'GET', url: TIMELINE, reply: () => ({ json: timeline }) }]);
     const { posts, nextCursor } = await blueskyAdapter.fetchPosts(account, { limit: 40 });
 
-    expect(posts).toHaveLength(6); // the 7th item is malformed and skipped
+    expect(posts).toHaveLength(9); // the 10th item is malformed and skipped
     expect(nextCursor).toBe('2026-12-07T08:00:00.000Z::bafycursor');
-    const [images, video, gif, link, quote, ghost] = posts;
+    const [images, video, gif, link, quote, ghost, plainQuote, deletedQuote, badLink] = posts;
 
     // 1) Images: full-size url + thumbnail, empty alt text omitted. Text stays as typed (no HTML on Bluesky).
     expect(images).toEqual({
@@ -57,17 +57,33 @@ describe('Bluesky adapter: mapping (sample payload)', () => {
     });
     expect(video).not.toHaveProperty('authorAvatarUrl');
 
-    // 3) Tenor GIF (an "external" embed) becomes a gif; 4) an ordinary link card has no media.
+    // 3) Tenor GIF (an "external" embed) becomes a gif, not a link card;
+    // 4) an ordinary link card has no media but a link preview (empty description omitted).
     expect(gif?.media).toEqual([{
       type: 'gif',
       url: 'https://media.tenor.com/abc123/dance.gif?hh=200&ww=300',
       previewUrl: 'https://cdn.bsky.app/img/feed_thumbnail/gif.jpg',
       alt: 'Alt: dancing cat',
     }]);
+    expect(gif).not.toHaveProperty('link');
     expect(link?.media).toEqual([]);
+    expect(link?.link).toEqual({
+      url: 'https://example.com/article',
+      title: 'Article',
+      imageUrl: 'https://cdn.bsky.app/img/feed_thumbnail/link.jpg',
+    });
 
-    // 5) Quote post with its own photo: media read from recordWithMedia.media.
+    // 5) Quote post with its own photo: media read from recordWithMedia.media,
+    //    the quoted post read from recordWithMedia.record.record.
     expect(quote?.media).toEqual([{ type: 'image', url: 'https://cdn.bsky.app/img/feed_fullsize/q.jpg', previewUrl: 'https://cdn.bsky.app/img/feed_thumbnail/q.jpg', alt: 'Quote photo' }]);
+    expect(quote?.quote).toEqual({
+      authorName: 'Sara',
+      authorHandle: '@sara.bsky.social',
+      authorAvatarUrl: 'https://cdn.bsky.app/img/avatar/sara.jpg',
+      text: 'My video',
+      postUrl: 'https://bsky.app/profile/sara.bsky.social/post/3kvid222',
+      media: [],
+    });
 
     // 6) Unverified handle -> DID is used; a bogus createdAt falls back to indexedAt.
     expect(ghost).toMatchObject({
@@ -75,6 +91,25 @@ describe('Bluesky adapter: mapping (sample payload)', () => {
       postUrl: 'https://bsky.app/profile/did:plc:ghost/post/3kbad666',
       createdAt: '2026-12-07T08:00:00.000Z',
     });
+
+    // 7) A quote with no text of its own (these looked empty before): the quoted
+    //    post, with its own photo, becomes the quote card.
+    expect(plainQuote).toMatchObject({
+      authorName: 'GameSpot',
+      text: '',
+      quote: {
+        authorName: 'lee.bsky.social',
+        authorHandle: '@lee.bsky.social',
+        text: 'Read this article',
+        postUrl: 'https://bsky.app/profile/lee.bsky.social/post/3klink444',
+        media: [{ type: 'image', url: 'https://cdn.bsky.app/img/feed_fullsize/qq.jpg', previewUrl: 'https://cdn.bsky.app/img/feed_thumbnail/qq.jpg' }],
+      },
+    });
+    expect(plainQuote?.quote).not.toHaveProperty('authorAvatarUrl');
+
+    // 8) Quoting a deleted post: no quote card. 9) A javascript: link card is dropped.
+    expect(deletedQuote).not.toHaveProperty('quote');
+    expect(badLink).not.toHaveProperty('link');
   });
 });
 

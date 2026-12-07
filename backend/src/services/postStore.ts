@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { MEDIA_TYPES, PLATFORMS, type MediaItem, type Post, type PostStats } from '../types/post';
+import { MEDIA_TYPES, PLATFORMS, type LinkCard, type MediaItem, type Post, type PostStats, type QuotedPost } from '../types/post';
 
 // The only module that converts between the unified `Post` and a database row.
 // Sync writes through it, the feed reads through it.
@@ -26,18 +26,33 @@ export type PostRow = {
   replyCount: number | null;
   repostCount: number | null;
   likeCount: number | null;
+  link: string | null; // JSON-encoded LinkCard
+  quote: string | null; // JSON-encoded QuotedPost
   fetchedAt: Date;
 };
 
 const platformSchema = z.enum(PLATFORMS);
-const mediaSchema = z.array(
-  z.object({
-    type: z.enum(MEDIA_TYPES),
-    url: z.string(),
-    previewUrl: z.string().optional(),
-    alt: z.string().optional(),
-  }),
-);
+const mediaItemSchema = z.object({
+  type: z.enum(MEDIA_TYPES),
+  url: z.string(),
+  previewUrl: z.string().optional(),
+  alt: z.string().optional(),
+});
+const mediaSchema = z.array(mediaItemSchema);
+const linkSchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  description: z.string().optional(),
+  imageUrl: z.string().optional(),
+});
+const quoteSchema = z.object({
+  authorName: z.string(),
+  authorHandle: z.string(),
+  authorAvatarUrl: z.string().optional(),
+  text: z.string(),
+  postUrl: z.string(),
+  media: mediaSchema,
+});
 
 // The column is text, so a broken value must not crash the whole feed:
 // anything that is not a valid MediaItem[] is shown as "no media".
@@ -49,6 +64,19 @@ export function parseMedia(json: string): MediaItem[] {
     return [];
   }
 }
+
+// Same rule for the optional JSON columns: a broken value means "none".
+function parseJson<T>(json: string | null, schema: z.ZodType<T>): T | undefined {
+  if (!json) return undefined;
+  try {
+    const parsed = schema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export const parseLink = (json: string | null): LinkCard | undefined => parseJson(json, linkSchema);
+export const parseQuote = (json: string | null): QuotedPost | undefined => parseJson(json, quoteSchema);
 
 // Three nullable count columns -> one optional object (all three or nothing).
 function toStats(row: Pick<PostRow, 'replyCount' | 'repostCount' | 'likeCount'>): PostStats | undefined {
@@ -76,6 +104,8 @@ export function toPost(row: PostRow): Post {
     ...(row.contentWarning && { contentWarning: row.contentWarning }),
     ...(row.sensitive && { sensitive: true }),
     ...(toStats(row) && { stats: toStats(row) }),
+    ...(parseLink(row.link) && { link: parseLink(row.link) }),
+    ...(parseQuote(row.quote) && { quote: parseQuote(row.quote) }),
   };
 }
 
@@ -95,6 +125,8 @@ function mutableColumns(post: Post) {
     replyCount: post.stats?.replies ?? null,
     repostCount: post.stats?.reposts ?? null,
     likeCount: post.stats?.likes ?? null,
+    link: post.link ? JSON.stringify(post.link) : null,
+    quote: post.quote ? JSON.stringify(post.quote) : null,
   };
 }
 

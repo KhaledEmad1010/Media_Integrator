@@ -10,7 +10,8 @@ import { upsertPosts } from './postStore';
 
 // An account synced less than this long ago is skipped, so pressing Refresh
 // repeatedly cannot get us rate-limited (or banned) by Mastodon or Bluesky.
-export const SYNC_COOLDOWN_MS = 60_000;
+// 25 s sits just under the feed page's 30-second background check.
+export const SYNC_COOLDOWN_MS = 25_000;
 // One page of the newest posts per account (we show LATEST posts, see README).
 export const SYNC_PAGE_SIZE = 40;
 

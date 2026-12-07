@@ -127,7 +127,7 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 - Input validation, typed API errors, rate limiting, Helmet, restricted CORS, and Mastodon instance host checks.
 - Backend tests for authentication, account linking, refresh behavior, encryption, and Mastodon instance validation.
 - **Phase 4:** Mastodon and Bluesky adapters that fetch the home timeline and convert it into the shared `Post` model, including images, videos (Bluesky HLS), GIFs, reposts/boosts, and content warnings. Malformed posts are skipped instead of failing the page.
-- **Phase 5:** `POST /api/sync` fetches all linked accounts in parallel (`Promise.allSettled`), refreshes expired Bluesky tokens, upserts posts without duplicates, and skips accounts synced less than 60 seconds ago. `GET /api/feed` returns the merged feed newest first with cursor pagination.
+- **Phase 5:** `POST /api/sync` fetches all linked accounts in parallel (`Promise.allSettled`), refreshes expired Bluesky tokens, upserts posts without duplicates, and skips accounts synced less than 25 seconds ago. `GET /api/feed` returns the merged feed newest first with cursor pagination.
 - **Phase 6:** server-side filters on `GET /api/feed`: inclusive date range, author (case-insensitive partial match on name or handle), account, and platform, combined with AND.
 - Unit tests for both adapters (saved sample payloads) and the feed query logic, plus an integration test of the sync → feed flow on a real SQLite database.
 - **Phase 7:** the web pages, described in [The web app (frontend)](#the-web-app-frontend):
@@ -160,7 +160,7 @@ How it works:
 - **Filters live in the URL query string** (for example `/feed?platform=bluesky&author=jane`), so a filtered view survives a reload and can be bookmarked. The author box waits 350 ms after typing before it searches.
 - **Every filter is applied by the server** (`GET /api/feed`), so loading more posts continues the same filtered list.
 - **New posts:**
-  - while the Feed is open it checks for new posts every 2 minutes;
+  - while the Feed is open it checks for new posts every 30 seconds;
   - near the top they simply appear; further down a **"N new posts ↑"** pill appears, so the list you are reading never jumps.
 - **Post cards:**
   - the author, a short time ("3m"), a platform badge, and repost/boost attribution;
@@ -535,7 +535,7 @@ await fetch('/api/feed?cursor=' + encodeURIComponent(page1.nextCursor)).then((r)
 await fetch('/api/feed?platform=bluesky&author=jane&from=2026-12-01').then((r) => r.json());
 ```
 
-Each sync result reports `ok`, `skipped` (synced less than 60 seconds ago), or `error` with a code and message. If a result says `RECONNECT_REQUIRED` or `TOKEN_EXPIRED`, link that account again. See [Sync and feed](#sync-and-feed) for every parameter.
+Each sync result reports `ok`, `skipped` (synced less than 25 seconds ago), or `error` with a code and message. If a result says `RECONNECT_REQUIRED` or `TOKEN_EXPIRED`, link that account again. See [Sync and feed](#sync-and-feed) for every parameter.
 
 ## API reference
 
@@ -570,7 +570,7 @@ All routes are relative to `http://localhost:4000`.
 }
 ```
 
-`status` is `ok`, `skipped` (synced less than 60 seconds ago), or `error`.
+`status` is `ok`, `skipped` (synced less than 25 seconds ago), or `error`.
 
 `GET /api/feed` parameters (all optional, combined with AND):
 
@@ -601,6 +601,8 @@ Each post in the feed response has these fields (optional ones are left out when
 | `contentWarning?` | Mastodon content-warning text; the UI hides the body until "Show" |
 | `sensitive?` | `true` when the media should be blurred (Mastodon "sensitive" flag, Bluesky adult/graphic labels) |
 | `stats?` | `{ replies, reposts, likes }` as reported by the platform at the last sync (read-only) |
+| `link?` | Link preview card `{ url, title, description?, imageUrl? }` (Bluesky "external" embed, Mastodon `card`). Only `http(s)` URLs are kept |
+| `quote?` | The quoted post `{ authorName, authorHandle, authorAvatarUrl?, text, postUrl, media }` (Bluesky quote posts, accepted Mastodon quotes) |
 
 `GET /api/accounts` returns, per account: `id`, `platform`, `handle`, `instanceUrl`, `lastSyncedAt`, `displayName`, `avatarUrl`, and `syncError`: the error code of the last failed sync (for example `RECONNECT_REQUIRED`), or `null` when the account is healthy. Tokens are never included.
 
@@ -671,7 +673,7 @@ The tests cover:
 - Mastodon instance validation and SSRF protections.
 - Both platform adapters, using saved sample payloads in `backend/tests/fixtures/`.
 - Feed query validation, cursor encoding, and filter building.
-- Sync and feed end to end: merging, duplicates, the 60-second cooldown, failure isolation, token refresh, pagination, every filter, and user isolation.
+- Sync and feed end to end: merging, duplicates, the 25-second cooldown, failure isolation, token refresh, pagination, every filter, and user isolation.
 
 No test calls the real Mastodon or Bluesky APIs, so no credentials or network access are needed. Unit tests mock HTTP and use saved sample payloads; the integration tests replace the adapters with fakes. There is no frontend test suite yet.
 
@@ -718,7 +720,7 @@ The backend needs a valid `backend/.env` and a prepared database.
 - **Post content:** Mastodon HTML is converted to plain text on the server (every tag removed, script and style contents dropped). The frontend must render post text as text, never as HTML.
 - **Data isolation:** every feed and sync query is scoped by the signed-in user's id, so nobody can read another user's posts or accounts, even with a valid account id.
 - **Upstream data:** platform responses are validated with Zod; malformed posts are skipped. Sync errors show safe messages only; unexpected internal errors are logged on the server and replaced with a generic message.
-- **Platform rate limits:** an account synced less than 60 seconds ago is skipped.
+- **Platform rate limits:** an account synced less than 25 seconds ago is skipped.
 
 Never commit `.env` files, database files, access tokens, app passwords, or generated secrets. The repository `.gitignore` excludes local `.env` and SQLite database files; always check `git status` before pushing.
 
@@ -746,8 +748,8 @@ Never commit `.env` files, database files, access tokens, app passwords, or gene
 | Bluesky login is rejected | Use a Bluesky app password, not the main account password. Check the handle and app-password format. |
 | A test run aborts with `Channel closed` / `ERR_IPC_CHANNEL_CLOSED` and no test failed | A known, intermittent Vitest worker problem on Windows (it also happened before Phase 4). Run `npm test` again. The config uses a single worker to make it rare. |
 | Sync returns `RECONNECT_REQUIRED` or `TOKEN_EXPIRED` | The platform no longer accepts the stored tokens (expired, revoked, or the app password was deleted). Link the account again. |
-| Sync returns `skipped` | That account was synced less than 60 seconds ago. Wait a minute and sync again. |
-| The feed is empty after linking | Press **Refresh** (or run `POST /api/sync`); the feed only shows posts already saved by a sync. If an account was synced less than 60 seconds ago it is skipped, so wait a minute. |
+| Sync returns `skipped` | That account was synced less than 25 seconds ago. Wait a moment and sync again. |
+| The feed is empty after linking | Press **Refresh** (or run `POST /api/sync`); the feed only shows posts already saved by a sync. If an account was synced less than 25 seconds ago it is skipped, so wait a moment. |
 | A Bluesky video shows "Video unavailable" | The HLS stream could not be loaded (network, or the video was deleted). The **View on Bluesky** link opens the original. |
 | A linked account does not appear | Call `GET /api/accounts` using the same signed-in user's session. Check the backend response for an error. |
 

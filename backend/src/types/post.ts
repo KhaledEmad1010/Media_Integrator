@@ -22,6 +22,25 @@ export type MediaItem = {
 // Read-only engagement counts as reported by the platform at the last sync.
 export type PostStats = { replies: number; reposts: number; likes: number };
 
+// A link preview card: an article or page the post links to.
+// Bluesky calls it an "external" embed; Mastodon calls it a "card".
+export type LinkCard = {
+  url: string;
+  title: string;
+  description?: string;
+  imageUrl?: string;
+};
+
+// A post quoted inside another post (shown as a small nested card).
+export type QuotedPost = {
+  authorName: string;
+  authorHandle: string;
+  authorAvatarUrl?: string;
+  text: string;
+  postUrl: string;
+  media: MediaItem[];
+};
+
 export type Post = {
   id: string; // namespaced, e.g. "mastodon:1098765" or "bluesky:at://did.../app.bsky.feed.post/3k..."
   platform: Platform;
@@ -38,4 +57,6 @@ export type Post = {
   contentWarning?: string; // Mastodon spoiler text: the UI hides the body behind it
   sensitive?: boolean; // true = blur media until the user chooses to show it
   stats?: PostStats;
+  link?: LinkCard; // link preview card
+  quote?: QuotedPost; // the post this one quotes
 };

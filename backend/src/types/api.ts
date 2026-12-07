@@ -13,7 +13,7 @@ export type FeedResponse = {
 // POST /api/sync reports every linked account separately, so one failing
 // platform is shown as an error for that account instead of failing the request.
 //  ok      -> posts fetched and saved (`fetched` = how many)
-//  skipped -> synced less than 60 s ago (rate-limit protection), nothing fetched
+//  skipped -> synced less than 25 s ago (rate-limit protection), nothing fetched
 //  error   -> this account failed; `error.code` tells the UI what to show
 //             (e.g. RECONNECT_REQUIRED -> "please reconnect")
 export type SyncStatus = 'ok' | 'skipped' | 'error';

@@ -81,7 +81,7 @@ function linkBluesky(userId: string, tokenExpiresAt = new Date(Date.now() + 3_60
   });
 }
 
-// Pretend the last sync was long ago so the 60-second cooldown does not apply.
+// Pretend the last sync was long ago so the 25-second cooldown does not apply.
 const expireCooldown = () =>
   prisma.linkedAccount.updateMany({ data: { lastSyncedAt: new Date(Date.now() - 120_000) } });
 
@@ -157,7 +157,7 @@ describe('sync -> feed (integration)', () => {
     expect(feed.body.posts.find((p: Post) => p.id === original.id).text).toBe('edited version');
   });
 
-  it('skips accounts synced less than 60 seconds ago (rate-limit protection)', async () => {
+  it('skips accounts synced less than 25 seconds ago (rate-limit protection)', async () => {
     const mastodon = fakeAdapter('mastodon', returns([makePost('mastodon', '2026-12-07T10:00:00.000Z')]));
     const app = createApp({ adapters: registry(mastodon, fakeAdapter('bluesky', returns([]))) });
     const { agent, userId } = await signIn(app);
@@ -271,10 +271,14 @@ describe('sync -> feed (integration)', () => {
     expect((await agent.get('/api/accounts')).body.accounts[0]).toMatchObject({ syncError: null });
   });
 
-  it('stores and returns content warnings, sensitive flags and read-only stats', async () => {
+  it('stores and returns content warnings, sensitive flags, read-only stats, link cards and quotes', async () => {
+    const link = { url: 'https://news.example/a', title: 'Big news', imageUrl: 'https://news.example/a.jpg' };
+    const quote = {
+      authorName: 'Sara', authorHandle: '@sara@fosstodon.org', text: 'The original', postUrl: 'https://fosstodon.org/@sara/9', media: [],
+    };
     const mastodon = fakeAdapter('mastodon', returns([
       makePost('mastodon', '2026-12-07T10:00:00.000Z', {
-        contentWarning: 'Spoilers', sensitive: true, stats: { replies: 1, reposts: 2, likes: 3 },
+        contentWarning: 'Spoilers', sensitive: true, stats: { replies: 1, reposts: 2, likes: 3 }, link, quote,
       }),
       makePost('mastodon', '2026-12-06T10:00:00.000Z'),
     ]));
@@ -284,11 +288,13 @@ describe('sync -> feed (integration)', () => {
     await agent.post('/api/sync');
 
     const { posts } = (await agent.get('/api/feed')).body;
-    expect(posts[0]).toMatchObject({ contentWarning: 'Spoilers', sensitive: true, stats: { replies: 1, reposts: 2, likes: 3 } });
+    expect(posts[0]).toMatchObject({ contentWarning: 'Spoilers', sensitive: true, stats: { replies: 1, reposts: 2, likes: 3 }, link, quote });
     // Absent values are omitted, not null, so the frontend can test `if (post.stats)`.
     expect(posts[1]).not.toHaveProperty('contentWarning');
     expect(posts[1]).not.toHaveProperty('sensitive');
     expect(posts[1]).not.toHaveProperty('stats');
+    expect(posts[1]).not.toHaveProperty('link');
+    expect(posts[1]).not.toHaveProperty('quote');
   });
 
   it('requires a session', async () => {

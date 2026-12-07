@@ -15,7 +15,7 @@ import { useNow } from '../lib/useNow';
 import type { Post, PublicAccount, SyncResult } from '../types';
 
 const FILTER_KEYS = ['from', 'to', 'author', 'account', 'platform'] as const;
-const BACKGROUND_CHECK_MS = 2 * 60_000; // look for new posts every 2 minutes while the tab is open
+const BACKGROUND_CHECK_MS = 30_000; // look for new posts every 30 seconds while the tab is open
 const NEAR_TOP_PX = 160; // closer to the top than this: new posts are shown immediately
 
 // The URL is the single source of truth for filters: /feed?author=jane&platform=bluesky
@@ -159,7 +159,7 @@ export function FeedPage() {
           const fetched = results.reduce((n, r) => n + r.fetched, 0);
           const ok = results.filter((r) => r.status === 'ok').length;
           if (ok > 0) toast(`Feed updated · ${fetched} post${fetched === 1 ? '' : 's'} checked`);
-          else if (results.every((r) => r.status === 'skipped')) toast('Already up to date (refreshed under a minute ago)', 'info');
+          else if (results.every((r) => r.status === 'skipped')) toast('Already up to date (refreshed a few seconds ago)', 'info');
         }
         setReloadToken((t) => t + 1);
         await reloadAccounts(); // updates "Updated … ago"
@@ -210,7 +210,7 @@ export function FeedPage() {
   }
 
   // Accounts for the rail; then one automatic refresh per visit so the feed opens fresh.
-  // (The backend skips accounts synced in the last 60 s, so this is cheap.)
+  // (The backend skips accounts synced in the last 25 s, so this is cheap.)
   useEffect(() => {
     accountsApi
       .list()
@@ -385,7 +385,7 @@ function FeedAside({ accounts, updated, now }: { accounts: PublicAccount[] | nul
         <h2>How this feed works</h2>
         <ul className="aside-facts">
           <li><strong>Latest first.</strong> Posts are ordered by the time they were published, not by popularity.</li>
-          <li><strong>Refreshes itself</strong> every 2 minutes while open.{updated && ` Last update ${relativeTime(updated, now)}.`}</li>
+          <li><strong>Refreshes itself</strong> every 30 seconds while open.{updated && ` Last update ${relativeTime(updated, now)}.`}</li>
           <li className="aside-trust"><ShieldIcon size={16} /> Read-only: nothing is ever posted for you.</li>
         </ul>
       </section>

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { AppError } from '../lib/errors';
 import { requestJson, upstreamError } from '../lib/http';
+import { webUrl } from '../lib/url';
 import { BSKY_SERVICE, refreshBlueskyAccount } from '../services/bluesky/session';
 import type { FetchPostsOptions, FetchPostsResult, LinkedAccount, PlatformAdapter } from '../types/adapter';
-import type { MediaItem, Post } from '../types/post';
+import type { LinkCard, MediaItem, Post, QuotedPost } from '../types/post';
 
 // Bluesky adapter: GET /xrpc/app.bsky.feed.getTimeline -> unified Post[].
 // It only talks HTTP and converts JSON; it never touches the database.
@@ -61,7 +62,20 @@ const videoView = z.object({
   alt: z.string().optional(),
 });
 const externalView = z.object({
-  external: z.object({ uri: z.string(), thumb: z.string().optional(), description: z.string().optional() }),
+  external: z.object({
+    uri: z.string(),
+    title: z.string().optional(),
+    description: z.string().optional(),
+    thumb: z.string().optional(),
+  }),
+});
+// A quoted post as Bluesky shows it (app.bsky.embed.record#viewRecord).
+const viewRecord = z.object({
+  $type: z.literal('app.bsky.embed.record#viewRecord'),
+  uri: z.string().startsWith('at://'),
+  author: profileSchema,
+  value: z.looseObject({ text: z.string().default('') }),
+  embeds: z.array(embedSchema).optional(), // the quoted post's own media
 });
 
 // GIFs picked in the Bluesky app are Tenor links shown as an "external" embed.
@@ -106,6 +120,52 @@ function toMedia(embed: z.infer<typeof embedSchema> | undefined): MediaItem[] {
     return inner.success ? toMedia(inner.data) : [];
   }
   return []; // plain quote posts and unknown embed types: no media
+}
+
+// An ordinary link card (not a Tenor GIF, which toMedia already shows).
+function toLink(embed: z.infer<typeof embedSchema> | undefined): LinkCard | undefined {
+  if (embed?.$type === 'app.bsky.embed.recordWithMedia#view') {
+    const inner = embedSchema.safeParse((embed as { media?: unknown }).media);
+    return inner.success ? toLink(inner.data) : undefined;
+  }
+  if (embed?.$type !== 'app.bsky.embed.external#view') return undefined;
+  const parsed = externalView.safeParse(embed);
+  if (!parsed.success || isTenorGif(parsed.data.external.uri)) return undefined;
+  const e = parsed.data.external;
+  const url = webUrl(e.uri);
+  if (!url) return undefined;
+  const imageUrl = webUrl(e.thumb);
+  return {
+    url,
+    title: e.title?.trim() || new URL(url).hostname,
+    ...(e.description?.trim() && { description: e.description.trim() }),
+    ...(imageUrl && { imageUrl }),
+  };
+}
+
+// The post being quoted. A plain quote has it in `record`; a quote WITH media
+// has it one level deeper, in `record.record`. Deleted or blocked quoted posts
+// (viewNotFound / viewBlocked) and quoted feeds or lists are not shown.
+function toQuote(embed: z.infer<typeof embedSchema> | undefined): QuotedPost | undefined {
+  let record: unknown;
+  if (embed?.$type === 'app.bsky.embed.record#view') record = (embed as { record?: unknown }).record;
+  else if (embed?.$type === 'app.bsky.embed.recordWithMedia#view') {
+    record = (embed as { record?: { record?: unknown } }).record?.record;
+  } else return undefined;
+
+  const parsed = viewRecord.safeParse(record);
+  if (!parsed.success || !parsed.data.uri.includes('/app.bsky.feed.post/')) return undefined;
+  const q = parsed.data;
+  const author = profileId(q.author);
+  const avatar = webUrl(q.author.avatar);
+  return {
+    authorName: q.author.displayName || q.author.handle,
+    authorHandle: `@${author}`,
+    ...(avatar && { authorAvatarUrl: avatar }),
+    text: q.value.text,
+    postUrl: `https://bsky.app/profile/${author}/post/${q.uri.split('/').pop() ?? ''}`,
+    media: toMedia(q.embeds?.[0]),
+  };
 }
 
 // --- Mapping ------------------------------------------------------------------
@@ -153,6 +213,8 @@ export function mapBlueskyItem(item: BlueskyFeedItem, account: LinkedAccount): P
     ...(repostedBy && { repostedBy }),
     ...(isSensitive(post) && { sensitive: true }),
     ...(stats(post) && { stats: stats(post) }),
+    ...(toLink(post.embed) && { link: toLink(post.embed) }),
+    ...(toQuote(post.embed) && { quote: toQuote(post.embed) }),
   };
 }
 

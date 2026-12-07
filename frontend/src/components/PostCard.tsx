@@ -1,6 +1,6 @@
 import { memo, useState, type CSSProperties, type ReactNode } from 'react';
 import { compactNumber, fullDate, PLATFORM_NAME, shortTime } from '../lib/format';
-import type { Platform, Post } from '../types';
+import type { LinkCard as LinkCardData, Platform, Post, QuotedPost } from '../types';
 import { Avatar } from './Avatar';
 import { AlertIcon, ExternalIcon, HeartIcon, ReplyIcon, RepostIcon } from './Icons';
 import { MediaGrid } from './MediaGrid';
@@ -75,6 +75,41 @@ function Stats({ post }: { post: Post }) {
   );
 }
 
+// Link preview: image, site, title and description, all one link.
+function LinkCard({ link }: { link: LinkCardData }) {
+  const host = hostOf(link.url)?.replace(/^www\./, '');
+  return (
+    <a className={`link-card${link.imageUrl ? '' : ' link-card-plain'}`} href={link.url} target="_blank" rel="noopener noreferrer nofollow">
+      {link.imageUrl && (
+        <span className="link-card-image">
+          <img src={link.imageUrl} alt="" loading="lazy" decoding="async" />
+        </span>
+      )}
+      <span className="link-card-body">
+        {host && <span className="link-card-host">{host}</span>}
+        <span className="link-card-title">{link.title}</span>
+        {link.description && <span className="link-card-desc">{link.description}</span>}
+      </span>
+    </a>
+  );
+}
+
+// The quoted post, as a smaller card inside this one.
+function QuoteCard({ quote, platform }: { quote: QuotedPost; platform: Platform }) {
+  return (
+    <div className="quote-card">
+      <a className="quote-head" href={quote.postUrl} target="_blank" rel="noopener noreferrer">
+        <Avatar name={quote.authorName} src={quote.authorAvatarUrl} size={24} />
+        <strong>{quote.authorName}</strong>
+        <span className="quote-handle">{quote.authorHandle}</span>
+        <span className="sr-only">(quoted post, opens on {PLATFORM_NAME[platform]})</span>
+      </a>
+      {quote.text && <p className="quote-text">{quote.text}</p>}
+      <MediaGrid media={quote.media} />
+    </div>
+  );
+}
+
 // One post from either platform. It only knows the unified Post model.
 function PostCardImpl({ post, index }: { post: Post; index: number }) {
   const isLong = post.text.length > LONG_TEXT;
@@ -104,7 +139,7 @@ function PostCardImpl({ post, index }: { post: Post; index: number }) {
             </time>
           </span>
         </div>
-        <PlatformBadge platform={post.platform} compact />
+        <PlatformBadge platform={post.platform} large />
       </header>
 
       {post.contentWarning && (
@@ -132,6 +167,14 @@ function PostCardImpl({ post, index }: { post: Post; index: number }) {
           )}
           {/* A content warning already hid the media once; don't blur it a second time. */}
           <MediaGrid media={post.media} sensitive={Boolean(post.sensitive) && !post.contentWarning} />
+          {post.link && post.media.length === 0 && <LinkCard link={post.link} />}
+          {post.quote && <QuoteCard quote={post.quote} platform={post.platform} />}
+          {!post.text && post.media.length === 0 && !post.link && !post.quote && (
+            <p className="post-empty">
+              This post has content we can't show here (for example a poll or a shared feed).{' '}
+              <a href={post.postUrl} target="_blank" rel="noopener noreferrer">View it on {PLATFORM_NAME[post.platform]}</a>.
+            </p>
+          )}
         </>
       )}
 

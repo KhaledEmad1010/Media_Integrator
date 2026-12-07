@@ -71,6 +71,9 @@ model Post {
   replyCount      Int?
   repostCount     Int?
   likeCount       Int?
+  // JSON-encoded LinkCard / QuotedPost (null = none), like `media` above.
+  link            String?
+  quote           String?
   fetchedAt       DateTime      @default(now())
 
   // Upsert key: the same post never appears twice for one user.

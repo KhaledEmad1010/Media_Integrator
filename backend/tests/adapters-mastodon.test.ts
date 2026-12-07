@@ -78,6 +78,60 @@ describe('Mastodon adapter: mapping (sample payload)', () => {
   });
 });
 
+describe('Mastodon adapter: link cards and quote posts', () => {
+  const base = {
+    created_at: '2026-12-07T11:00:00.000Z',
+    account: { acct: 'jane', display_name: 'Jane Doe' },
+    media_attachments: [],
+  };
+  const quoted = {
+    ...base,
+    id: '900',
+    content: '<p>The original thought</p>',
+    url: 'https://fosstodon.org/@sara/900',
+    uri: 'https://fosstodon.org/users/sara/statuses/900',
+    account: { acct: 'sara@fosstodon.org', display_name: 'Sara', avatar: 'https://cdn.fosstodon.org/sara.png' },
+    media_attachments: [{ type: 'image', url: 'https://cdn.fosstodon.org/q.jpg', preview_url: 'https://cdn.fosstodon.org/q-small.jpg' }],
+  };
+
+  async function map(statuses: object[]) {
+    mockFetch([{ method: 'GET', url: HOME, reply: () => ({ json: statuses }) }]);
+    return (await mastodonAdapter.fetchPosts(account, { limit: 40 })).posts;
+  }
+
+  it('keeps the link preview card (empty fields omitted, title falls back to the host)', async () => {
+    const [withCard, untitled, evil] = await map([
+      { ...base, id: '1', content: '<p>Read this</p>', uri: 'u1', card: { url: 'https://news.example/a', title: 'Big news', description: 'What happened', image: 'https://news.example/a.jpg' } },
+      { ...base, id: '2', content: '<p>x</p>', uri: 'u2', card: { url: 'https://news.example/b', title: '', description: '', image: null } },
+      { ...base, id: '3', content: '<p>x</p>', uri: 'u3', card: { url: 'javascript:alert(1)', title: 'Click' } },
+    ]);
+    expect(withCard?.link).toEqual({ url: 'https://news.example/a', title: 'Big news', description: 'What happened', imageUrl: 'https://news.example/a.jpg' });
+    expect(untitled?.link).toEqual({ url: 'https://news.example/b', title: 'news.example' });
+    expect(evil).not.toHaveProperty('link'); // only http(s) links reach the browser
+  });
+
+  it('shows an accepted quote as a quote card and drops the "RE:" fallback line', async () => {
+    const [accepted, pending] = await map([
+      {
+        ...base, id: '4', uri: 'u4',
+        content: '<p class="quote-inline">RE: <a href="https://fosstodon.org/@sara/900">fosstodon.org/@sara/900</a></p><p>So true</p>',
+        quote: { state: 'accepted', quoted_status: quoted },
+      },
+      { ...base, id: '5', uri: 'u5', content: '<p>Waiting</p>', quote: { state: 'pending', quoted_status: null } },
+    ]);
+    expect(accepted?.text).toBe('So true');
+    expect(accepted?.quote).toEqual({
+      authorName: 'Sara',
+      authorHandle: '@sara@fosstodon.org',
+      authorAvatarUrl: 'https://cdn.fosstodon.org/sara.png',
+      text: 'The original thought',
+      postUrl: 'https://fosstodon.org/@sara/900',
+      media: [{ type: 'image', url: 'https://cdn.fosstodon.org/q.jpg', previewUrl: 'https://cdn.fosstodon.org/q-small.jpg' }],
+    });
+    expect(pending).not.toHaveProperty('quote');
+  });
+});
+
 describe('Mastodon adapter: request', () => {
   it('sends the token, caps the page size at 40, and pages with max_id', async () => {
     const { calls } = mockFetch([{ method: 'GET', url: HOME, reply: () => ({ json: [] }) }]);

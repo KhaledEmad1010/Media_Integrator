@@ -3,8 +3,9 @@ import { htmlToText } from '../lib/html';
 import { AppError } from '../lib/errors';
 import { requestJson, upstreamError } from '../lib/http';
 import { assertPublicHost } from '../lib/ssrf';
+import { webUrl } from '../lib/url';
 import type { FetchPostsOptions, FetchPostsResult, LinkedAccount, PlatformAdapter } from '../types/adapter';
-import type { MediaItem, Post } from '../types/post';
+import type { LinkCard, MediaItem, Post, QuotedPost } from '../types/post';
 
 // Mastodon adapter: GET {instance}/api/v1/timelines/home -> unified Post[].
 // It only talks HTTP and converts JSON; it never touches the database.
@@ -29,8 +30,16 @@ const attachmentSchema = z.object({
   description: z.string().nullish(), // alt text
 });
 
-// The content-bearing part of a status (shared by a status and its reblog).
-const statusCoreSchema = z.object({
+// Link preview card Mastodon builds for the first link in a post.
+const cardSchema = z.object({
+  url: z.string(),
+  title: z.string().nullish(),
+  description: z.string().nullish(),
+  image: z.string().nullish(),
+});
+
+// The content-bearing part of a status (shared by a status, its reblog and a quoted status).
+const contentSchema = z.object({
   id: z.string().min(1),
   created_at: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'invalid date'),
   content: z.string(),
@@ -43,8 +52,13 @@ const statusCoreSchema = z.object({
   uri: z.string(),
   account: accountSchema,
   media_attachments: z.array(attachmentSchema).default([]),
+  card: cardSchema.nullish(),
 });
 
+// Quote posts (Mastodon 4.5+): shown only when the quoted author accepted the quote.
+const quoteSchema = z.object({ state: z.string(), quoted_status: contentSchema.nullish() });
+
+const statusCoreSchema = contentSchema.extend({ quote: quoteSchema.nullish() });
 const statusSchema = statusCoreSchema.extend({ reblog: statusCoreSchema.nullish() });
 
 export type MastodonStatus = z.infer<typeof statusSchema>;
@@ -76,6 +90,38 @@ function toMedia(attachments: StatusCore['media_attachments']): MediaItem[] {
   return media;
 }
 
+function toLink(card: StatusCore['card']): LinkCard | undefined {
+  const url = webUrl(card?.url);
+  if (!card || !url) return undefined;
+  const imageUrl = webUrl(card.image);
+  return {
+    url,
+    title: card.title?.trim() || new URL(url).hostname,
+    ...(card.description?.trim() && { description: card.description.trim() }),
+    ...(imageUrl && { imageUrl }),
+  };
+}
+
+function toQuote(quote: StatusCore['quote'], instanceHost: string): QuotedPost | undefined {
+  const q = quote?.state === 'accepted' ? quote.quoted_status : undefined;
+  const postUrl = webUrl(q?.url ?? q?.uri);
+  if (!q || !postUrl) return undefined;
+  const avatar = webUrl(q.account.avatar);
+  return {
+    authorName: q.account.display_name || q.account.username || q.account.acct,
+    authorHandle: fullHandle(q.account.acct, instanceHost),
+    ...(avatar && { authorAvatarUrl: avatar }),
+    text: htmlToText(q.content),
+    postUrl,
+    media: toMedia(q.media_attachments),
+  };
+}
+
+// A post that quotes another starts with a fallback line for older apps,
+// <p class="quote-inline">RE: <a href=...>link</a></p>. We show the quote as a
+// card instead, so that line is removed.
+const QUOTE_INLINE = /<p\b[^>]*class="[^"]*\bquote-inline\b[^"]*"[^>]*>[\s\S]*?<\/p>/gi;
+
 // Counts are read-only information; only set when Mastodon reported all three.
 function stats(s: StatusCore): Post['stats'] {
   const { replies_count: replies, reblogs_count: reposts, favourites_count: likes } = s;
@@ -89,7 +135,9 @@ function stats(s: StatusCore): Post['stats'] {
 // people we follow is stored once, not twice.
 export function mapMastodonStatus(status: MastodonStatus, account: LinkedAccount, instanceHost: string): Post {
   const original = status.reblog ?? status;
-  const body = htmlToText(original.content);
+  const quote = toQuote(original.quote, instanceHost);
+  const link = toLink(original.card);
+  const body = htmlToText(quote ? original.content.replace(QUOTE_INLINE, '') : original.content);
   const warning = original.spoiler_text?.trim();
 
   return {
@@ -105,6 +153,8 @@ export function mapMastodonStatus(status: MastodonStatus, account: LinkedAccount
     ...((original.sensitive || warning) && { sensitive: true }),
     ...(stats(original) && { stats: stats(original) }),
     media: toMedia(original.media_attachments),
+    ...(link && { link }),
+    ...(quote && { quote }),
     createdAt: new Date(original.created_at).toISOString(),
     postUrl: original.url ?? original.uri,
     isRepost: status.reblog != null,
