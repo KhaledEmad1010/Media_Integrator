@@ -28,6 +28,18 @@ export type Post = {
 };
 
 export type FeedResponse = { posts: Post[]; nextCursor: string | null };
+
+// POST /api/sync response: one entry per linked account.
+export type SyncStatus = 'ok' | 'skipped' | 'error';
+export type SyncResult = {
+  accountId: string;
+  platform: Platform;
+  handle: string;
+  status: SyncStatus;
+  fetched: number;
+  error?: { code: string; message: string };
+};
+export type SyncResponse = { results: SyncResult[] };
 export type ApiErrorBody = { error: { code: string; message: string } };
 
 export type PublicAccount = {
