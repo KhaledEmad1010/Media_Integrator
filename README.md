@@ -213,10 +213,12 @@ See [Environment variables](#environment-variables) for the full list.
 
 ```bash
 npm run prisma:generate --workspace backend
-npm run prisma:migrate --workspace backend -- --name init
+npm run prisma:migrate --workspace backend
 ```
 
-The migration command creates the initial SQLite database and migration files. Keep the generated migration files in version control so the whole team uses the same schema.
+The migration history is committed in `backend/prisma/migrations/`. The second command creates `backend/prisma/dev.db` and applies those migrations, so every teammate gets the same schema. Do **not** pass `--name` here: that creates a new migration.
+
+If you change `schema.prisma`, create a migration with a descriptive name (for example `npm run prisma:migrate --workspace backend -- --name add_post_language`) and commit the new folder together with the schema change. If you created your database before the `init` migration was regenerated (media support), Prisma will report drift. Delete `backend/prisma/dev.db` and run the command again. This erases local test data only.
 
 ### 6. Start the backend
 
