@@ -1,0 +1,61 @@
+[
+  {
+    "id": "113500000000000003",
+    "created_at": "2026-12-07T10:00:00.000Z",
+    "content": "<p>Hello <a href=\"https://mastodon.social/@bob\" class=\"u-url mention\">@<span>bob</span></a> &amp; friends!</p><p>Second line<br>third line &lt;not a tag&gt; &#128512;</p><script>alert(1)</script>",
+    "spoiler_text": "",
+    "url": "https://mastodon.social/@jane/113500000000000003",
+    "replies_count": 2,
+    "reblogs_count": 5,
+    "favourites_count": 11,
+    "uri": "https://mastodon.social/users/jane/statuses/113500000000000003",
+    "account": { "id": "1", "username": "jane", "acct": "jane", "display_name": "Jane Doe", "avatar": "https://files.mastodon.social/avatars/jane.png" },
+    "media_attachments": [
+      { "id": "m1", "type": "image", "url": "https://files.mastodon.social/media/cat.jpg", "preview_url": "https://files.mastodon.social/media/small/cat.jpg", "remote_url": null, "description": "A cat on a keyboard" }
+    ],
+    "reblog": null
+  },
+  {
+    "id": "113500000000000002",
+    "created_at": "2026-12-07T09:30:00.000Z",
+    "content": "",
+    "spoiler_text": "",
+    "url": null,
+    "uri": "https://mastodon.social/users/omar/statuses/113500000000000002/activity",
+    "account": { "id": "2", "username": "omar", "acct": "omar", "display_name": "", "avatar": "https://files.mastodon.social/avatars/omar.png" },
+    "media_attachments": [],
+    "reblog": {
+      "id": "113400000000000777",
+      "created_at": "2026-12-06T18:00:00.000Z",
+      "content": "<p>A video from another server</p>",
+      "spoiler_text": "",
+      "url": "https://fosstodon.org/@sara/113400000000000777",
+      "uri": "https://fosstodon.org/users/sara/statuses/113400000000000777",
+      "account": { "id": "3", "username": "sara", "acct": "sara@fosstodon.org", "display_name": "Sara", "avatar": "https://files.mastodon.social/cache/sara.png" },
+      "media_attachments": [
+        { "id": "m2", "type": "video", "url": null, "remote_url": "https://cdn.fosstodon.org/clip.mp4", "preview_url": "https://cdn.fosstodon.org/clip.jpg", "description": null }
+      ]
+    }
+  },
+  {
+    "id": "113500000000000001",
+    "created_at": "2026-12-07T08:00:00.000Z",
+    "content": "<p>spoilers inside</p>",
+    "spoiler_text": "Movie ending",
+    "url": "https://mastodon.social/@lee/113500000000000001",
+    "uri": "https://mastodon.social/users/lee/statuses/113500000000000001",
+    "account": { "id": "4", "username": "lee", "acct": "lee", "display_name": null, "avatar": null },
+    "media_attachments": [
+      { "id": "m3", "type": "gifv", "url": "https://files.mastodon.social/media/dance.mp4", "preview_url": "https://files.mastodon.social/media/small/dance.png", "remote_url": null, "description": null },
+      { "id": "m4", "type": "audio", "url": "https://files.mastodon.social/media/song.mp3", "preview_url": null, "remote_url": null, "description": null }
+    ],
+    "reblog": null
+  },
+  {
+    "id": "113500000000000000",
+    "created_at": "not a date",
+    "content": "<p>broken status: invalid date and no account</p>",
+    "url": null,
+    "uri": "https://mastodon.social/users/x/statuses/113500000000000000"
+  }
+]

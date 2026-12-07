@@ -1,0 +1,300 @@
+{
+  "cursor": "2026-12-07T08:00:00.000Z::bafycursor",
+  "feed": [
+    {
+      "post": {
+        "uri": "at://did:plc:jane/app.bsky.feed.post/3kimg111",
+        "cid": "bafy1",
+        "author": {
+          "did": "did:plc:jane",
+          "handle": "jane.bsky.social",
+          "displayName": "Jane B",
+          "avatar": "https://cdn.bsky.app/img/avatar/jane.jpg"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "Two photos <b>not html</b>",
+          "createdAt": "2026-12-07T10:00:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.images#view",
+          "images": [
+            {
+              "thumb": "https://cdn.bsky.app/img/feed_thumbnail/a.jpg",
+              "fullsize": "https://cdn.bsky.app/img/feed_fullsize/a.jpg",
+              "alt": "Sunset"
+            },
+            {
+              "thumb": "https://cdn.bsky.app/img/feed_thumbnail/b.jpg",
+              "fullsize": "https://cdn.bsky.app/img/feed_fullsize/b.jpg",
+              "alt": ""
+            }
+          ]
+        },
+        "indexedAt": "2026-12-07T10:00:01.000Z",
+        "replyCount": 1,
+        "repostCount": 3,
+        "likeCount": 7
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:sara/app.bsky.feed.post/3kvid222",
+        "labels": [
+          {
+            "src": "did:plc:mod",
+            "val": "graphic-media"
+          }
+        ],
+        "cid": "bafy2",
+        "author": {
+          "did": "did:plc:sara",
+          "handle": "sara.bsky.social",
+          "displayName": "",
+          "avatar": null
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "My video",
+          "createdAt": "2026-12-06T12:00:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.video#view",
+          "cid": "bafyvid",
+          "playlist": "https://video.bsky.app/watch/did%3Aplc%3Asara/bafyvid/playlist.m3u8",
+          "thumbnail": "https://video.bsky.app/watch/did%3Aplc%3Asara/bafyvid/thumbnail.jpg",
+          "alt": "A dog running"
+        },
+        "indexedAt": "2026-12-06T12:00:02.000Z"
+      },
+      "reason": {
+        "$type": "app.bsky.feed.defs#reasonRepost",
+        "by": {
+          "did": "did:plc:omar",
+          "handle": "omar.bsky.social",
+          "displayName": "Omar"
+        },
+        "indexedAt": "2026-12-07T09:00:00.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:lee/app.bsky.feed.post/3kgif333",
+        "cid": "bafy3",
+        "author": {
+          "did": "did:plc:lee",
+          "handle": "lee.bsky.social"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "",
+          "createdAt": "2026-12-07T08:30:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.external#view",
+          "external": {
+            "uri": "https://media.tenor.com/abc123/dance.gif?hh=200&ww=300",
+            "title": "Dance",
+            "description": "Alt: dancing cat",
+            "thumb": "https://cdn.bsky.app/img/feed_thumbnail/gif.jpg"
+          }
+        },
+        "indexedAt": "2026-12-07T08:30:01.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:lee/app.bsky.feed.post/3klink444",
+        "cid": "bafy4",
+        "author": {
+          "did": "did:plc:lee",
+          "handle": "lee.bsky.social"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "Read this article",
+          "createdAt": "2026-12-07T08:20:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.external#view",
+          "external": {
+            "uri": "https://example.com/article",
+            "title": "Article",
+            "description": "",
+            "thumb": "https://cdn.bsky.app/img/feed_thumbnail/link.jpg"
+          }
+        },
+        "indexedAt": "2026-12-07T08:20:01.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:jane/app.bsky.feed.post/3kquote555",
+        "cid": "bafy5",
+        "author": {
+          "did": "did:plc:jane",
+          "handle": "jane.bsky.social",
+          "displayName": "Jane B"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "Quoting with a photo",
+          "createdAt": "2026-12-07T08:10:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.recordWithMedia#view",
+          "record": {
+            "record": {
+              "$type": "app.bsky.embed.record#viewRecord",
+              "uri": "at://did:plc:sara/app.bsky.feed.post/3kvid222",
+              "cid": "bafy2",
+              "author": {
+                "did": "did:plc:sara",
+                "handle": "sara.bsky.social",
+                "displayName": "Sara",
+                "avatar": "https://cdn.bsky.app/img/avatar/sara.jpg"
+              },
+              "value": {
+                "$type": "app.bsky.feed.post",
+                "text": "My video",
+                "createdAt": "2026-12-06T12:00:00.000Z"
+              },
+              "indexedAt": "2026-12-06T12:00:01.000Z"
+            }
+          },
+          "media": {
+            "$type": "app.bsky.embed.images#view",
+            "images": [
+              {
+                "thumb": "https://cdn.bsky.app/img/feed_thumbnail/q.jpg",
+                "fullsize": "https://cdn.bsky.app/img/feed_fullsize/q.jpg",
+                "alt": "Quote photo"
+              }
+            ]
+          }
+        },
+        "indexedAt": "2026-12-07T08:10:01.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:ghost/app.bsky.feed.post/3kbad666",
+        "cid": "bafy6",
+        "author": {
+          "did": "did:plc:ghost",
+          "handle": "handle.invalid"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "Clock is wrong",
+          "createdAt": "yesterday-ish"
+        },
+        "indexedAt": "2026-12-07T08:00:00.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:game/app.bsky.feed.post/3kquote777",
+        "cid": "bafy7",
+        "author": {
+          "did": "did:plc:game",
+          "handle": "gamespot.com",
+          "displayName": "GameSpot"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "",
+          "createdAt": "2026-12-07T07:50:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.record#view",
+          "record": {
+            "$type": "app.bsky.embed.record#viewRecord",
+            "uri": "at://did:plc:lee/app.bsky.feed.post/3klink444",
+            "cid": "bafy4",
+            "author": {
+              "did": "did:plc:lee",
+              "handle": "lee.bsky.social"
+            },
+            "value": {
+              "$type": "app.bsky.feed.post",
+              "text": "Read this article"
+            },
+            "embeds": [
+              {
+                "$type": "app.bsky.embed.images#view",
+                "images": [
+                  {
+                    "thumb": "https://cdn.bsky.app/img/feed_thumbnail/qq.jpg",
+                    "fullsize": "https://cdn.bsky.app/img/feed_fullsize/qq.jpg",
+                    "alt": ""
+                  }
+                ]
+              }
+            ],
+            "indexedAt": "2026-12-07T08:20:01.000Z"
+          }
+        },
+        "indexedAt": "2026-12-07T07:50:01.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:lee/app.bsky.feed.post/3kgone888",
+        "cid": "bafy8",
+        "author": {
+          "did": "did:plc:lee",
+          "handle": "lee.bsky.social"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "This one was deleted",
+          "createdAt": "2026-12-07T07:40:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.record#view",
+          "record": {
+            "$type": "app.bsky.embed.record#viewNotFound",
+            "uri": "at://did:plc:x/app.bsky.feed.post/1",
+            "notFound": true
+          }
+        },
+        "indexedAt": "2026-12-07T07:40:01.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "at://did:plc:lee/app.bsky.feed.post/3kevil999",
+        "cid": "bafy9",
+        "author": {
+          "did": "did:plc:lee",
+          "handle": "lee.bsky.social"
+        },
+        "record": {
+          "$type": "app.bsky.feed.post",
+          "text": "click",
+          "createdAt": "2026-12-07T07:30:00.000Z"
+        },
+        "embed": {
+          "$type": "app.bsky.embed.external#view",
+          "external": {
+            "uri": "javascript:alert(1)",
+            "title": "x",
+            "description": ""
+          }
+        },
+        "indexedAt": "2026-12-07T07:30:01.000Z"
+      }
+    },
+    {
+      "post": {
+        "uri": "not-an-at-uri",
+        "author": {
+          "did": "x"
+        },
+        "record": {},
+        "indexedAt": "2026-12-07T07:00:00.000Z"
+      }
+    }
+  ]
+}

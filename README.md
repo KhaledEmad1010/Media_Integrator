@@ -1,48 +1,28 @@
 # A (Social) Media Integrator
 
-A read-only web application that connects **Mastodon** and **Bluesky** accounts. The goal is to bring posts from both platforms into one chronological feed, with filters for date, author, and account.
+Course: NETW903
 
-> **Project status: Phase 3 of 8 — Social Account Linking**
->
-> User registration, login/session handling, and social-account linking are implemented. Feed adapters, synchronization, filtering, and the finished feed interface are planned for later phases. See [Current status and scope](#current-status-and-scope) before expecting those features to work.
-
-## Contents
-
-- [Project overview](#project-overview)
-- [Current status and scope](#current-status-and-scope)
-- [Technology stack](#technology-stack)
-- [Repository structure](#repository-structure)
-- [Prerequisites](#prerequisites)
-- [Getting started](#getting-started)
-- [Environment variables](#environment-variables)
-- [Connecting social accounts](#connecting-social-accounts)
-- [API reference](#api-reference)
-- [Tests and quality checks](#tests-and-quality-checks)
-- [Security notes](#security-notes)
-- [Troubleshooting](#troubleshooting)
-- [Next phases](#next-phases)
+Media Integrator is a read-only web application that brings posts from Mastodon and Bluesky into one feed. A user creates an account in the app, links a Mastodon account and a Bluesky account, and then sees the posts of both platforms together in one list ordered by date and time. The feed can be filtered by date, by author, by linked account and by platform. The application never posts, likes, replies or follows on behalf of the user.
 
 ## Project overview
 
-The application is being developed as a university team project. It provides one place to connect supported social accounts. The long-term goal is to retrieve posts from each platform, convert them into a shared model, and present them in a combined feed.
+Each platform returns its posts in a different JSON format, so the main design decision was to convert both formats into one shared Post model as early as possible. For this reason every platform has its own adapter, which takes the raw response of that platform and turns it into a list of Post objects. As a result, the database, the feed and the user interface only ever deal with one format, and adding a third platform later would only require writing one more adapter.
 
-### Supported platforms
+Mastodon accounts are linked with the OAuth 2.0 authorization code flow, so the user signs in on their own Mastodon server and only grants read access. Bluesky accounts are linked with a handle and an app password, which is an official Bluesky feature that the user can revoke at any time. In both cases the tokens we receive are encrypted with AES-256-GCM before they are saved.
 
-| Platform | Connection method | Current status |
-|---|---|---|
-| Mastodon | OAuth 2.0 authorization-code flow | Account linking implemented |
-| Bluesky | Handle + app password | Account linking implemented |
-
-The application is read-only. It does not post, like, reply to, or follow accounts.
-
-### How the application is structured
+The data flow has three stages. Firstly, the user links each social account once. Secondly, a sync (the Refresh button, or POST /api/sync) fetches the newest posts of every linked account in parallel, refreshes expired Bluesky tokens when needed and saves the posts with an upsert, so the same post is never stored twice. Finally, the feed (GET /api/feed) reads only from our own database with the filters and pagination applied in the SQL query. Since the feed never calls the platforms directly, it stays fast and keeps working even when one platform is down.
 
 ```mermaid
 flowchart TD
     Browser[React + Vite frontend]
     API[Express API]
     Auth[App authentication]
-    Connect[Social account connection services]
+    Connect[Account linking]
+    Sync[Sync service]
+    Feed[Feed service]
+    Registry[Adapter registry]
+    MA[Mastodon adapter]
+    BA[Bluesky adapter]
     DB[(SQLite via Prisma)]
     Mastodon[Mastodon instance]
     Bluesky[Bluesky service]
@@ -50,384 +30,151 @@ flowchart TD
     Browser -->|/api requests| API
     API --> Auth
     API --> Connect
+    API -->|POST /api/sync| Sync
+    API -->|GET /api/feed| Feed
     Auth --> DB
     Connect --> DB
     Connect -->|OAuth 2.0| Mastodon
-    Connect -->|Create / refresh session| Bluesky
+    Connect -->|Create or refresh session| Bluesky
+    Sync --> Registry
+    Registry --> MA
+    Registry --> BA
+    MA -->|home timeline| Mastodon
+    BA -->|getTimeline| Bluesky
+    Sync -->|upsert posts| DB
+    Feed -->|filtered, paginated query| DB
 ```
 
-The Vite development server proxies `/api` requests to Express. This keeps the browser requests on the frontend origin during development and allows the session cookie to be used without a separate browser CORS configuration.
+## Why we fetch the latest posts
 
-## Current status and scope
+We chose to show the latest posts and not the most popular ones. On both platforms the application reads the home timeline of the signed-in user, which contains the posts of the accounts that user follows, newest first (GET /api/v1/timelines/home on Mastodon and GET /xrpc/app.bsky.feed.getTimeline on Bluesky). The project asks for one feed ordered by date and time, and since both endpoints already return posts in that order, merging them by their creation time gives a correct timeline. Moreover, "popular" is ranked differently on each platform (Mastodon trends against Bluesky's algorithmic feeds), so a merged popular feed would not be comparable. Finally, the user expects to see the feeds of their own accounts, which is exactly what the home timeline provides.
 
-### Implemented in the current Phase 3 codebase
+## What the application does
 
-- Express API and React/Vite frontend scaffold.
-- Prisma schema and SQLite development database.
-- User registration and login.
-- Password hashing with Argon2.
-- JWT session cookie and authentication middleware.
-- `GET /api/auth/me` for the current session.
-- Mastodon per-instance app registration and cached client credentials.
-- Mastodon OAuth 2.0 start and callback flow.
-- Single-use, expiring OAuth state values tied to the signed-in user.
-- Bluesky login using an app password.
-- AES-256-GCM encryption for stored social access and refresh tokens.
-- Bluesky access-token refresh helper (end-to-end refresh during feed fetching will be wired into the later adapter/sync phases).
-- Linked-account listing and unlinking.
-- Account responses omit social access tokens and refresh tokens.
-- Input validation, typed API errors, rate limiting, Helmet, restricted CORS, and Mastodon instance host checks.
-- Backend tests for authentication, account linking, refresh behavior, encryption, and Mastodon instance validation.
+The application is complete and tested. On the backend, users can register and log in, and their passwords are hashed with Argon2. The session is a JWT stored in an httpOnly cookie. Mastodon linking registers our app on each Mastodon server the first time it is used, and the OAuth state values are random, tied to the signed-in user, single-use and valid for 10 minutes. Bluesky linking creates a session from the app password without saving the password itself, and expired Bluesky tokens are refreshed automatically during a sync.
 
-### Not implemented yet
+Both adapters keep the full content of a post. This includes the text, photos, videos, GIFs, link previews, quoted posts, reposts and boosts, content warnings, sensitive media flags and the reply, repost and like counts. A malformed or deleted post is skipped instead of failing the whole page. In addition, every remote URL that reaches the browser must start with http or https, so a hostile server cannot send a harmful link.
 
-| Planned phase | Features |
-|---|---|
-| Phase 4 — Platform adapters | Fetch posts and normalize Mastodon/Bluesky payloads into the shared `Post` type |
-| Phase 5 — Sync and aggregation | Fetch accounts in parallel, save posts, and provide a merged chronological feed |
-| Phase 6 — Filtering | Server-side date, author, account, and platform filters |
-| Phase 7 — Frontend | Registration, login, connect-account, and feed pages |
-| Phase 8 — Quality and delivery | Full integration coverage, final documentation, deployment setup, architecture report, and demo script |
+The sync fetches all linked accounts in parallel with Promise.allSettled, so if Bluesky fails the Mastodon posts are still saved, and the response says exactly which account failed and why. An account that was synced less than 25 seconds ago is skipped to protect the platforms' rate limits. Furthermore, a read request that cannot connect is retried once, because connections to a platform sometimes hang for a moment. The feed supports an inclusive date range, a case-insensitive author search on name or handle, an account filter and a platform filter, all combined together, and it uses cursor pagination, so new posts arriving while the user scrolls never shift the next page.
 
-**Frontend note:** The current React page is still a connectivity/status placeholder. The account-linking flows are exposed through the API, but the finished connect-accounts and feed screens are part of Phase 7. Mastodon OAuth returns to `/connect`; that route is not yet a finished UI page.
+## The web application
 
-## Technology stack
+The frontend has three main pages. The sign-in and registration page has labelled fields, shows each error under the field it belongs to and keeps the button disabled until both fields are filled. After registering, the user is sent to the Accounts page. On this page every linked account appears as a row with its avatar, name, handle, platform, status (Connected, Session expired or Sync failed) and the time of its last sync, together with Reconnect and Disconnect buttons. Disconnecting asks for confirmation first. Below the list, the Mastodon card suggests popular servers and checks the server name, while the Bluesky card asks for the handle and an app password.
 
-| Area | Technology |
-|---|---|
-| Runtime | Node.js 26 LTS |
-| Package management | npm workspaces |
-| Backend | Express 5 + TypeScript |
-| Validation | Zod |
-| ORM / database | Prisma 6 + SQLite |
-| Password hashing | Argon2 |
-| Social-token encryption | Node.js crypto, AES-256-GCM |
-| Session | JWT in an httpOnly cookie |
-| Backend tests | Vitest + Supertest |
-| Frontend | React 19 + Vite 7 + TypeScript |
-| Routing | React Router 7 |
-| Styling | Plain CSS |
+The Feed page shows a row of the linked accounts at the top, and tapping one filters the feed by it. It also has an author search, platform chips (All, Mastodon and Bluesky) and a date range. The filters are kept in the address bar, so a filtered view survives a reload and can be bookmarked. Posts load 20 at a time as the user scrolls, with a Load more button as a fallback. While the page is open, it checks for new posts every 30 seconds. If the user is near the top, the new posts simply appear. Otherwise, a "new posts" button appears, so the list being read never jumps.
 
-The project uses the dependency versions recorded in the root `package-lock.json`. Use `npm ci` so every teammate installs the same locked dependency versions.
+Each post card shows the author, a short time such as "3m", a platform badge with the platform name and, for reposts, who reposted it. Links, mentions and hashtags are clickable, long posts start collapsed with a Show more button and photos open in a full-screen viewer. The text behind a Mastodon content warning stays hidden until the user presses Show, and sensitive media is blurred until it is clicked. Bluesky videos are HLS streams, so they are played with hls.js, which is downloaded only when the first video appears. Post text is always rendered as text and never as HTML, so a post cannot inject markup into the page. If one platform fails during a refresh, a banner for that platform explains the problem and offers Retry or Reconnect, while the posts of the other platform stay visible.
 
-## Repository structure
+The layout adapts to the screen. On a desktop (1024 px and wider) there is a sidebar with labels and an account menu that contains Sign out. On a tablet (640 to 1023 px) the sidebar becomes a narrow icon rail, and on a phone it becomes a bottom bar. On wide screens (1280 px and wider) the feed also shows a side panel with the health of each account. The design uses white cards on a pale blue background with one blue accent, while purple and blue are reserved for Mastodon and Bluesky. All colours, sizes and spacing come from design tokens at the top of frontend/src/index.css. Every text colour meets the WCAG AA contrast ratio, every control has a visible keyboard focus ring and animations turn off when the system asks for reduced motion.
 
-```text
-social-media-integrator/
-├── backend/
-│   ├── prisma/
-│   │   └── schema.prisma
-│   ├── src/
-│   │   ├── config/          # Environment validation
-│   │   ├── lib/             # Prisma, crypto, JWT, cookies, HTTP and SSRF helpers
-│   │   ├── middleware/      # Authentication, rate limits and error handling
-│   │   ├── routes/          # Health, auth, accounts and connect endpoints
-│   │   ├── schemas/         # Zod request schemas
-│   │   ├── services/
-│   │   │   ├── bluesky/     # Bluesky session and connection logic
-│   │   │   └── mastodon/    # Mastodon OAuth and app registration
-│   │   └── types/           # Shared domain/API/adapter types
-│   ├── tests/               # Backend unit and route tests
-│   ├── .env.example
-│   ├── package.json
-│   └── tsconfig.json
-├── frontend/
-│   ├── src/
-│   │   ├── lib/             # Frontend API client
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   ├── .env.example
-│   ├── package.json
-│   └── vite.config.ts
-├── package-lock.json
-├── package.json
-└── README.md
-```
+## Technology
 
-## Prerequisites
+The backend is written in TypeScript with Express 5. It uses Zod for validation, Prisma 6 with SQLite for the database, Argon2 for passwords and the built-in Node.js crypto module for AES-256-GCM encryption. Its tests use Vitest and Supertest. The frontend uses React 19, Vite 7, React Router 7 and plain CSS, with the Onest and Instrument Serif fonts served locally through @fontsource. The project needs Node.js 24 or 26 (LTS) and uses npm workspaces, and the exact dependency versions are recorded in package-lock.json, so every teammate installs the same versions with npm ci.
 
-- **Node.js 26 LTS** and the npm version included with it. See the [official Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
-- Git.
-- OpenSSL, or another secure way to generate random secrets.
-- A Mastodon account for testing Mastodon linking.
-- A Bluesky account for testing Bluesky linking.
-
-No paid API access or credit card is required for the supported integrations.
+The repository has two workspaces. The backend folder contains the Prisma schema and the committed migration history in prisma, while the source code in src is split into adapters (one per platform plus the registry), config (environment checks), lib (helpers for crypto, JWT, cookies, HTTP, SSRF checks, URLs and HTML to text), middleware, routes, schemas, services (sync, feed, the post store and the linking logic of each platform) and types. Its tests folder holds the unit tests, saved sample responses from both platforms in fixtures and the integration tests. The frontend folder contains auth (the current user), components (post card, media grid, filter bar, layout and the rest), lib (the API client and formatting helpers), pages and index.css, which holds the whole design.
 
 ## Getting started
 
-Run these steps from the repository root.
+Before starting, install Node.js 24 or 26 and Git. On Windows, keep the project in a folder whose path has no "&" character (for example D:\NetwServ), because npm scripts break on such paths. To test the app with real data, a Mastodon account and a Bluesky account are also needed, but no paid API access is required.
 
-### 1. Clone the repository
+Firstly, clone the repository and install the dependencies from the repository root.
 
 ```bash
 git clone <repository-url>
 cd <repository-folder>
-```
-
-Replace the placeholders with the repository URL and folder name after the project is pushed.
-
-### 2. Install dependencies
-
-```bash
 npm ci
 ```
 
-This installs the root workspaces and uses the committed lockfile.
-
-### 3. Create local environment files
-
-macOS / Linux:
+Secondly, create the local environment files.
 
 ```bash
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-Windows PowerShell:
+On Windows PowerShell, use these commands instead.
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
 Copy-Item frontend/.env.example frontend/.env
 ```
 
-### 4. Configure the backend secrets
-
-Generate a JWT signing secret and a separate encryption key:
+Thirdly, generate the two secrets and paste them into backend/.env. The first output goes into JWT_SECRET, which must be at least 32 characters, and the second goes into TOKEN_ENCRYPTION_KEY, which must be exactly 64 hexadecimal characters. The two values must be different, and neither .env file should ever be committed or shared.
 
 ```bash
 openssl rand -base64 48
 openssl rand -hex 32
 ```
 
-Copy the first output into `JWT_SECRET` and the second output into `TOKEN_ENCRYPTION_KEY` in `backend/.env`.
-
-- `JWT_SECRET` must be at least 32 characters.
-- `TOKEN_ENCRYPTION_KEY` must be exactly 64 hexadecimal characters (32 bytes).
-- Do not reuse the same value for both variables.
-- Do not commit either `.env` file or share its contents.
-
-See [Environment variables](#environment-variables) for the full list.
-
-### 5. Generate Prisma Client and create the database
+Next, generate the Prisma client and create the database. The second command creates backend/prisma/dev.db and applies the committed migrations, so every teammate gets the same schema. It should be run without --name, because that option creates a new migration.
 
 ```bash
 npm run prisma:generate --workspace backend
-npm run prisma:migrate --workspace backend -- --name init
+npm run prisma:migrate --workspace backend
 ```
 
-The migration command creates the initial SQLite database and migration files. Keep the generated migration files in version control so the whole team uses the same schema.
-
-### 6. Start the backend
-
-Open a terminal at the repository root:
+After that, start the backend in one terminal and the frontend in a second terminal, both from the repository root.
 
 ```bash
 npm run dev:backend
-```
-
-The API runs at:
-
-```text
-http://localhost:4000
-```
-
-Check that it is responding:
-
-```bash
-curl http://localhost:4000/api/health
-```
-
-Expected response shape:
-
-```json
-{
-  "status": "ok",
-  "time": "2026-12-06T12:00:00.000Z"
-}
-```
-
-The timestamp will be different each time.
-
-### 7. Start the frontend
-
-Open a **second terminal** at the repository root:
-
-```bash
 npm run dev:frontend
 ```
 
-Open:
-
-```text
-http://localhost:5173
-```
-
-At this phase, the page should show that the API is reachable. The finished application pages will be implemented in Phase 7.
+The API runs at http://localhost:4000 and answers GET /api/health with a status of "ok". The app itself opens at http://localhost:5173, where the user is sent to the sign-in page. From there, create an account, link Mastodon or Bluesky on the Accounts page and the feed loads after that. During development, the Vite server forwards every /api request to Express, so the browser only talks to one origin and the session cookie works without any extra CORS setup.
 
 ## Environment variables
 
-### Backend — `backend/.env`
+The backend reads its settings from backend/.env and checks them at startup, so it stops with a clear error if a required value is missing or invalid. DATABASE_URL is the Prisma connection string (file:./dev.db for local development). FRONTEND_ORIGIN is the frontend origin allowed by CORS (http://localhost:5173), and BACKEND_PUBLIC_URL is the public address of the backend, which is used to build the Mastodon OAuth callback (http://localhost:4000). JWT_SECRET signs the app sessions, and TOKEN_ENCRYPTION_KEY is the AES-256-GCM key for the stored social tokens. NODE_ENV and PORT are optional and default to development and 4000.
 
-| Variable | Required | Description | Local development value |
-|---|---|---|---|
-| `NODE_ENV` | No | Runtime mode | `development` |
-| `PORT` | No | Express port | `4000` |
-| `DATABASE_URL` | Yes | Prisma database connection string | `file:./dev.db` |
-| `FRONTEND_ORIGIN` | Yes | Allowed frontend origin for CORS | `http://localhost:5173` |
-| `BACKEND_PUBLIC_URL` | Yes | Public base URL used to build the Mastodon OAuth callback | `http://localhost:4000` |
-| `JWT_SECRET` | Yes | Secret used to sign app session JWTs; at least 32 characters | Generate with `openssl rand -base64 48` |
-| `TOKEN_ENCRYPTION_KEY` | Yes | 32-byte AES-256-GCM key, represented by 64 hex characters | Generate with `openssl rand -hex 32` |
-
-The backend validates these values at startup and exits with a configuration error if a required value is missing or invalid.
-
-**Important for deployment:** `BACKEND_PUBLIC_URL` must be the externally reachable backend URL, and the OAuth callback must be reachable at:
-
-```text
-<BACKEND_PUBLIC_URL>/api/connect/mastodon/callback
-```
-
-For production, use HTTPS and configure the correct frontend and backend origins.
-
-### Frontend — `frontend/.env`
-
-| Variable | Required | Description | Default |
-|---|---|---|---|
-| `VITE_API_PROXY_TARGET` | No | Backend target for the Vite `/api` proxy | `http://localhost:4000` |
-
-Do not put secrets in frontend environment variables. Vite variables are exposed to the browser bundle.
+When the app is deployed, BACKEND_PUBLIC_URL must be the address the outside world can reach, and the Mastodon callback must be available at BACKEND_PUBLIC_URL/api/connect/mastodon/callback over HTTPS. The frontend has one optional variable, VITE_API_PROXY_TARGET, which tells the Vite proxy where the backend runs (http://localhost:4000 by default). No secrets should ever be placed in frontend variables, because Vite includes them in the browser bundle.
 
 ## Connecting social accounts
 
-The account-linking API is implemented, but the finished account connection page is not. For now, use the API endpoints with Postman/curl, or use the browser console for the Mastodon redirect flow.
+In the app, sign in, open Accounts and use the Mastodon or Bluesky card. Each account only needs to be linked once, and the feed then keeps it in sync.
 
-### Mastodon
+For Mastodon, the user enters the name of their server (for example mastodon.social, without https or a path). The backend checks that the server is a real public host, registers our app on that server if this is the first time, and returns an authorization address. The browser then opens the login page of that server, the user approves read-only access and the server sends the user back to our callback. The callback checks and uses up the one-time state value, exchanges the code for a token, verifies the account and saves it. Finally, the user returns to the Accounts page, which shows either a success message or the reason for the failure.
 
-1. Sign in to the application first. Since the frontend login page is not built yet, you can create a session from the browser console while `http://localhost:5173` is open:
+For Bluesky, the user first creates an app password in the Bluesky settings under Privacy and Security, then App Passwords, and enters it together with their handle. The backend only accepts the app password format (xxxx-xxxx-xxxx-xxxx), so the main account password can never be used here. The app password is used once to create a session and is not stored.
 
-   ```javascript
-   await fetch('/api/auth/register', {
-     method: 'POST',
-     credentials: 'include',
-     headers: { 'Content-Type': 'application/json' },
-     body: JSON.stringify({
-       email: 'your-test-email@example.com',
-       password: 'choose-a-password-with-10-or-more-characters'
-     })
-   }).then(async (response) => {
-     if (!response.ok) throw new Error(await response.text());
-     return response.json();
-   });
-   ```
-
-   If you already registered, call `/api/auth/login` with your existing email and password instead. The browser stores the session cookie.
-2. Request an authorization URL from `GET /api/connect/mastodon/start?instance=mastodon.social`.
-3. The backend validates the instance host and registers the application on that Mastodon instance if it has not already been registered.
-4. The backend returns an `authorizeUrl`. Navigate the browser to that URL.
-5. Approve the requested read-only access on Mastodon.
-6. Mastodon redirects to the backend callback. The callback validates and consumes the one-time OAuth state, exchanges the authorization code, verifies the account, and saves the linked account.
-7. Check the result with `GET /api/accounts`.
-
-If the `instance` query parameter is omitted, the backend uses `mastodon.social`. The instance value should be a domain such as `mastodon.social`, not a full URL with a path.
-
-With the browser session established, request the authorization URL and navigate to it from the same browser session:
-
-```javascript
-const result = await fetch(
-  '/api/connect/mastodon/start?instance=mastodon.social',
-  { credentials: 'include' }
-).then((response) => response.json());
-
-window.location.assign(result.authorizeUrl);
-```
-
-After approval, the callback redirects to the frontend with a status query parameter. The Phase 7 UI will display a friendly result; for now, verify the account using `GET /api/accounts`.
-
-### Bluesky
-
-1. Open Bluesky settings and create an **app password** under **Privacy and Security → App Passwords**. Do not use your main account password.
-2. Sign in to the application first. For API testing, use the registration/login examples in [App authentication examples](#app-authentication-examples) to create `cookies.txt`.
-3. Send `POST /api/connect/bluesky` with your handle (or email) and the app password.
-4. Check the result with `GET /api/accounts`.
-
-Example request:
+The same steps can also be done through the API for testing. The commands below register a user and save the session cookie, link a Bluesky account, list the linked accounts, run a sync and read the feed.
 
 ```bash
-curl -i -b cookies.txt \
-  -H "Content-Type: application/json" \
+curl -i -c cookies.txt -H "Content-Type: application/json" \
+  -X POST http://localhost:4000/api/auth/register \
+  -d '{"email":"teammate@example.com","password":"a-strong-password"}'
+
+curl -i -b cookies.txt -H "Content-Type: application/json" \
   -X POST http://localhost:4000/api/connect/bluesky \
-  -d '{
-    "identifier": "your-handle.bsky.social",
-    "appPassword": "xxxx-xxxx-xxxx-xxxx"
-  }'
-```
+  -d '{"identifier":"your-handle.bsky.social","appPassword":"xxxx-xxxx-xxxx-xxxx"}'
 
-The password must have the app-password format `xxxx-xxxx-xxxx-xxxx`. The backend refuses other formats so that the main account password is not accepted by this endpoint. The app password is used only to create the Bluesky session; it is not stored.
-
-### Checking linked accounts
-
-```bash
 curl -b cookies.txt http://localhost:4000/api/accounts
+curl -b cookies.txt -X POST http://localhost:4000/api/sync
+curl -b cookies.txt "http://localhost:4000/api/feed?author=jane&from=2026-12-01&limit=20"
 ```
 
-The response contains public account information only. Social access and refresh tokens are never returned.
-
-### Unlinking an account
-
-```bash
-curl -i -b cookies.txt \
-  -X DELETE http://localhost:4000/api/accounts/<ACCOUNT_ID>
-```
-
-The endpoint removes the account belonging to the signed-in user. It also attempts to revoke/end the remote session. Remote revocation is best-effort: an upstream outage does not prevent local unlinking.
+To link Mastodon through the API, call GET /api/connect/mastodon/start?instance=mastodon.social from a signed-in browser session and open the authorizeUrl it returns in the same browser. To unlink an account, send DELETE /api/accounts/ACCOUNT_ID. This also tries to end the session on the platform, but if the platform is down the account is still removed locally, together with its stored posts.
 
 ## API reference
 
-All routes are relative to `http://localhost:4000`.
+All routes are relative to http://localhost:4000. GET /api/health is a public liveness check. POST /api/auth/register creates a user and signs them in, POST /api/auth/login signs a user in and POST /api/auth/logout clears the session cookie (it returns 204 No Content). Passwords must be between 10 and 128 characters, and email addresses are trimmed and lower-cased. Every other route needs a signed-in session. GET /api/auth/me returns the current user, GET /api/accounts lists the linked accounts and DELETE /api/accounts/:id unlinks one of them. GET /api/connect/mastodon/start and GET /api/connect/mastodon/callback run the Mastodon OAuth flow, while POST /api/connect/bluesky links a Bluesky account. Finally, POST /api/sync fetches and saves the newest posts of every linked account, and GET /api/feed returns one page of the merged feed.
 
-| Method | Endpoint | Authentication | Description |
-|---|---|---|---|
-| `GET` | `/api/health` | No | API liveness check |
-| `POST` | `/api/auth/register` | No | Create a user and sign them in |
-| `POST` | `/api/auth/login` | No | Sign in and set the session cookie |
-| `POST` | `/api/auth/logout` | No | Clear the session cookie |
-| `GET` | `/api/auth/me` | Yes | Return the current user |
-| `GET` | `/api/accounts` | Yes | List the current user's linked accounts |
-| `DELETE` | `/api/accounts/:id` | Yes | Unlink one of the current user's accounts |
-| `GET` | `/api/connect/mastodon/start?instance=` | Yes | Start Mastodon OAuth; returns `{ "authorizeUrl": "..." }` |
-| `GET` | `/api/connect/mastodon/callback` | Yes | Complete Mastodon OAuth |
-| `POST` | `/api/connect/bluesky` | Yes | Link Bluesky using `{ "identifier": "...", "appPassword": "..." }` |
+POST /api/sync always answers 200 with one result per linked account, because one failing platform is a normal outcome and not a server error. Each result has the status ok, skipped (synced less than 25 seconds ago) or error, together with the number of posts fetched. An error result also carries a code and a message, and if the code is RECONNECT_REQUIRED or TOKEN_EXPIRED the account has to be linked again.
 
-### App authentication examples
-
-Register a user and save the returned session cookie:
-
-```bash
-curl -i -c cookies.txt \
-  -H "Content-Type: application/json" \
-  -X POST http://localhost:4000/api/auth/register \
-  -d '{"email":"teammate@example.com","password":"a-strong-password"}'
+```json
+{
+  "results": [
+    { "accountId": "...", "platform": "mastodon", "handle": "@jane@mastodon.social", "status": "ok", "fetched": 40 },
+    { "accountId": "...", "platform": "bluesky", "handle": "@jane.bsky.social", "status": "error", "fetched": 0,
+      "error": { "code": "RECONNECT_REQUIRED", "message": "Bluesky session expired, please reconnect" } }
+  ]
+}
 ```
 
-Password requirements: 10–128 characters. Email addresses are trimmed and converted to lowercase.
+GET /api/feed accepts optional parameters that are combined together. The from and to parameters are inclusive bounds, where a plain date such as 2026-12-07 means the whole day in UTC and a full ISO 8601 timestamp is also accepted. The author parameter is a case-insensitive partial match on the author's name or handle, account is the id of a linked account and platform is either mastodon or bluesky. The limit parameter sets the page size (between 1 and 50, 20 by default), and cursor is the nextCursor value of the previous page. The response contains the posts and a nextCursor, which is null when there are no more posts.
 
-Get the current user using the saved cookie:
+Each post has a namespaced id (for example mastodon:123 or bluesky:at://...), its platform, the id of the linked account it came from, the author's name, handle and avatar, the plain text (with all HTML removed on the server), its media and its creation time in UTC. It also has the link to the original post and whether it is a repost, and if so who reposted it. Optional fields are left out when they are empty. These are contentWarning (the Mastodon content warning), sensitive (true when the media should be blurred), stats (the reply, repost and like counts at the last sync), link (a link preview with its address, title, description and image) and quote (the quoted post with its author, text, link and media). Each media item has a type (image, video or gif), the file address, an optional preview image and optional alt text. On the other hand, GET /api/accounts returns, for each account, its id, platform, handle, server address, last sync time, display name, avatar and syncError, which is the code of the last failed sync or null when the account is healthy. Tokens are never included in any response.
 
-```bash
-curl -i -b cookies.txt http://localhost:4000/api/auth/me
-```
-
-Log out:
-
-```bash
-curl -i -b cookies.txt -X POST http://localhost:4000/api/auth/logout
-```
-
-The logout endpoint returns HTTP `204 No Content` and clears the session cookie.
-
-### Error response format
-
-API errors use one consistent JSON shape:
+All API errors share one JSON shape, so a client can use the code for its own logic and show the message to the user.
 
 ```json
 {
@@ -438,90 +185,31 @@ API errors use one consistent JSON shape:
 }
 ```
 
-Clients should use the `code` for programmatic handling and `message` for user-facing feedback.
-
 ## Tests and quality checks
 
-Run commands from the repository root.
-
-### Run backend tests
+All commands are run from the repository root. The test suite has two parts, which npm test runs one after the other. Firstly, the unit tests use a fake in-memory database and mocked HTTP, together with saved sample responses from both platforms. Secondly, the integration tests create a separate test database from the committed migrations and run the real sync and feed flow over HTTP, with only the platform adapters faked. As a result, no test calls the real Mastodon or Bluesky APIs, so no accounts or network access are needed.
 
 ```bash
 npm test
-```
-
-The current Vitest suite includes tests for:
-
-- Registration and login behavior.
-- API routing and error handling.
-- Account linking and unlinking.
-- Bluesky token refresh behavior.
-- AES-256-GCM encryption and decryption.
-- Mastodon instance validation and SSRF protections.
-
-The current tests use a fake Prisma client and mocked HTTP requests. They do not require real Mastodon or Bluesky credentials. There is no frontend test suite yet.
-
-Run tests in watch mode:
-
-```bash
-npm run test:watch --workspace backend
-```
-
-### Type-check both workspaces
-
-```bash
 npm run typecheck
-```
-
-### Build the backend and frontend
-
-```bash
 npm run build --workspace backend
 npm run build --workspace frontend
 ```
 
-Run the production backend after building:
+The tests cover registration and login, routing and error handling, linking and unlinking accounts, Bluesky token refresh, encryption, Mastodon server checks and SSRF protection. They also cover both adapters (including link previews, quoted posts and the http or https check on links), the retry of dropped connections and the feed query logic. Finally, they cover the whole sync and feed flow, which includes merging, duplicates, the 25-second cooldown, failure isolation, pagination, every filter and the separation between users. There is no frontend test suite yet. After building, the production backend is started with npm run start --workspace backend, and it needs a valid backend/.env and a prepared database.
 
-```bash
-npm run start --workspace backend
-```
+## Security
 
-The backend needs a valid `backend/.env` and a prepared database.
+Passwords are hashed with Argon2 and are never stored in plain text. The app session is a JWT in an httpOnly, sameSite cookie that expires after seven days and is marked secure in production. Access tokens, refresh tokens and the cached Mastodon client secrets are encrypted at rest with AES-256-GCM, and the account responses are built from an explicit public shape, so tokens never leave the server.
 
-## Security notes
+Every request body and every platform response is validated with Zod, and Mastodon server names are checked so that the backend cannot be pointed at a private or local address (SSRF). In addition, the API uses Helmet, a restricted CORS policy and rate limiting. Mastodon HTML is converted to plain text on the server, and the frontend renders post text as text only. Every feed and sync query is limited to the signed-in user, so nobody can read another user's posts or accounts, even with a valid account id. Errors from the platforms are shown with safe messages only, while unexpected internal errors are logged on the server and replaced with a generic message. The .gitignore file excludes the .env files and the SQLite databases, and git status should always be checked before pushing.
 
-- **Passwords:** hashed with Argon2; plaintext passwords are not stored.
-- **Application sessions:** JWTs are placed in an httpOnly, sameSite cookie and expire after seven days. In production the cookie is marked secure. Logout clears the browser cookie; the current stateless session design does not maintain a server-side JWT revocation list, so a separately copied token would remain valid until it expires.
-- **Social credentials:** access tokens, refresh tokens, and cached Mastodon client secrets are encrypted at rest using AES-256-GCM.
-- **Token exposure:** account API responses are built from an explicit public shape and do not contain token fields.
-- **Mastodon OAuth:** state values are random, tied to the signed-in user, expire after 10 minutes, and are single-use.
-- **Bluesky password handling:** only app-password format is accepted; the app password is used to create a session and is not saved.
-- **Input validation:** incoming request data is validated with Zod.
-- **Mastodon instance validation:** instance hosts are checked to reduce server-side request forgery (SSRF) risk.
-- **API protection:** Helmet, CORS restrictions, and rate limiting are configured.
+## Known limitations
 
-Never commit `.env` files, database files, access tokens, app passwords, or generated secrets. The repository `.gitignore` excludes local `.env` and SQLite database files; always check `git status` before pushing.
+There are a few limitations that we accepted for the scope of this project. Firstly, Bluesky is linked with app passwords and not with AT Protocol OAuth, because that flow requires DPoP-bound tokens, which is beyond the scope of the project. App passwords are still an official feature, can be revoked at any time and are never stored by us. Secondly, all Bluesky requests go to bsky.social, so accounts on a self-hosted server are not supported. Thirdly, each sync stores up to 40 of the newest posts per account, and older posts are not fetched backwards. Moreover, new posts arrive through a check every 30 seconds and not through live push updates. The date filters use UTC, so a plain date starts at midnight UTC and not at local midnight. On SQLite the author search ignores case for English letters only, while on PostgreSQL it ignores case fully. Furthermore, a post that several people reposted is stored once and names one of them as the reposter. Mastodon server names are checked before each request, but the DNS answer could change between the check and the request, which a production system would solve by pinning the resolved address. Finally, since the sessions are stateless, logging out clears the cookie, but a copied token stays valid until it expires after seven days.
 
 ## Troubleshooting
 
-| Problem | What to check |
-|---|---|
-| Backend exits during startup | Check that `backend/.env` exists and all required values are set. `TOKEN_ENCRYPTION_KEY` must be 64 hex characters and `JWT_SECRET` at least 32 characters. |
-| Frontend cannot reach the API | Confirm the backend is running on port `4000`. If using another port, update `VITE_API_PROXY_TARGET` in `frontend/.env`. |
-| Prisma cannot connect or find the database | Check `DATABASE_URL`, then rerun Prisma Client generation and the migration command. |
-| Mastodon callback fails | Check that `BACKEND_PUBLIC_URL` matches the URL used to build the registered redirect URI and that the browser still has the application session cookie. |
-| Mastodon instance is rejected | Enter a valid public instance domain. Private, local, or unresolved hosts are intentionally blocked. |
-| Bluesky login is rejected | Use a Bluesky app password, not the main account password. Check the handle and app-password format. |
-| A linked account does not appear | Call `GET /api/accounts` using the same signed-in user's session. Check the backend response for an error. |
+If the backend stops right after starting, check that backend/.env exists and that every required value is set, especially TOKEN_ENCRYPTION_KEY (64 hexadecimal characters) and JWT_SECRET (at least 32 characters). If the frontend cannot reach the API, make sure the backend is running on port 4000, or update VITE_API_PROXY_TARGET in frontend/.env if another port is used. If Prisma cannot find the database, check DATABASE_URL and run the generate and migrate commands again.
 
-## Next phases
-
-The planned development sequence is:
-
-1. **Phase 4 — Platform adapters:** fetch and normalize posts from Mastodon and Bluesky.
-2. **Phase 5 — Sync and aggregation:** synchronize linked accounts and create the merged feed.
-3. **Phase 6 — Filtering:** implement date, author, account, and platform filters.
-4. **Phase 7 — Frontend:** build the authentication, account connection, and feed pages.
-5. **Phase 8 — Quality and delivery:** complete integration tests, security review, documentation, and the demo materials.
-
-Please keep this README updated as features are merged. In particular, move items from the planned section to the implemented section only when the code and tests support them.
+If the Mastodon callback fails, check that BACKEND_PUBLIC_URL matches the address used to register the app and that the browser still has the app session cookie. A Mastodon server is rejected when it is private, local or does not exist. If Bluesky rejects the login, use an app password and not the main password, and check the handle. When a sync returns RECONNECT_REQUIRED or TOKEN_EXPIRED, the platform no longer accepts the stored tokens, so the account has to be linked again. When it returns skipped, the account was synced less than 25 seconds ago, so wait a moment and try again. If the feed is empty after linking, press Refresh, because the feed only shows posts that a sync has already saved. If a Bluesky video says "Video unavailable", the stream could not be loaded, and the "Open on Bluesky" link opens the original post. Finally, if a test run stops with "Channel closed" while no test has failed, this is a known Vitest worker problem on Windows, and running npm test again solves it.

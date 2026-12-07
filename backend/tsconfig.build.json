@@ -1,0 +1,10 @@
+{
+  // Production build: compile ONLY src/ so the output is dist/server.js
+  // (matching "npm run start"). tsconfig.json also covers tests for typechecking.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}

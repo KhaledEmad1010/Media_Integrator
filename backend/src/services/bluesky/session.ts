@@ -76,3 +76,24 @@ export async function deleteBlueskySession(refreshJwt: string): Promise<void> {
     timeoutMs: 5_000,
   });
 }
+
+const profileSchema = z.object({ displayName: z.string().nullish(), avatar: z.string().nullish() });
+
+// Display name + avatar for the Accounts page. Purely cosmetic, so it never fails
+// the connection: any problem (network, odd response) just returns {}.
+export async function getBlueskyProfile(accessJwt: string, did: string): Promise<{ displayName?: string; avatarUrl?: string }> {
+  try {
+    const url = new URL('/xrpc/app.bsky.actor.getProfile', BSKY_SERVICE);
+    url.searchParams.set('actor', did);
+    const { status, body } = await requestJson(url.toString(), {
+      headers: { Authorization: `Bearer ${accessJwt}` },
+      timeoutMs: 5_000,
+    });
+    const parsed = profileSchema.safeParse(body);
+    if (status !== 200 || !parsed.success) return {};
+    const { displayName, avatar } = parsed.data;
+    return { ...(displayName && { displayName }), ...(avatar && { avatarUrl: avatar }) };
+  } catch {
+    return {};
+  }
+}

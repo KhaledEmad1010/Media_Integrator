@@ -12,6 +12,14 @@ export class ApiError extends Error {
   }
 }
 
+// Called when the session is gone (401) so the app can return to the login page.
+// AuthProvider registers it; the auth endpoints themselves are excluded because
+// a 401 there is a normal answer ("wrong password", "not signed in yet").
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
 // Thin fetch wrapper: JSON in/out, cookies included, errors normalized.
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -24,6 +32,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the server. Is the backend running?');
   }
+
+  if (res.status === 401 && !path.startsWith('/auth/')) onUnauthorized?.();
 
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as ApiErrorBody | null;
