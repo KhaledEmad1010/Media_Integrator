@@ -1,37 +1,27 @@
-import { useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router';
-import { api } from './lib/api';
+import { Navigate, Route, Routes } from 'react-router';
+import { Layout, ProtectedRoute } from './components/Layout';
+import { AuthPage } from './pages/AuthPage';
+import { ConnectPage } from './pages/ConnectPage';
+import { FeedPage } from './pages/FeedPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 
-type Status = { kind: 'loading' } | { kind: 'ok'; time: string } | { kind: 'error'; message: string };
-
-// Phase 1 placeholder: proves the frontend can reach the API.
-// Phase 7 replaces this with the Register, Login, Connect and Feed pages.
-function StatusPage() {
-  const [status, setStatus] = useState<Status>({ kind: 'loading' });
-
-  useEffect(() => {
-    api<{ status: string; time: string }>('/health')
-      .then((r) => setStatus({ kind: 'ok', time: r.time }))
-      .catch((e: Error) => setStatus({ kind: 'error', message: e.message }));
-  }, []);
-
-  return (
-    <main className="page">
-      <h1>Media Integrator</h1>
-      <p className="muted">Mastodon and Bluesky in one feed.</p>
-      <p role="status" className={`status status-${status.kind}`}>
-        {status.kind === 'loading' && 'Checking the API...'}
-        {status.kind === 'ok' && `API is reachable (${new Date(status.time).toLocaleTimeString()})`}
-        {status.kind === 'error' && status.message}
-      </p>
-    </main>
-  );
-}
-
+// Routes:
+//   /login, /register   public
+//   /feed, /connect     signed-in only (ProtectedRoute), inside the app frame (Layout)
+//   /connect is also where the Mastodon OAuth callback lands (?linked= / ?error=).
 export default function App() {
   return (
     <Routes>
-      <Route path="*" element={<StatusPage />} />
+      <Route path="/login" element={<AuthPage mode="login" />} />
+      <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route element={<ProtectedRoute />}>
+        <Route element={<Layout />}>
+          <Route path="/feed" element={<FeedPage />} />
+          <Route path="/connect" element={<ConnectPage />} />
+        </Route>
+      </Route>
+      <Route path="/" element={<Navigate to="/feed" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }
