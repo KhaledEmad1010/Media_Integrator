@@ -12,6 +12,9 @@ export type MediaItem = {
   alt?: string;
 };
 
+// Read-only engagement counts reported by the platform at the last sync.
+export type PostStats = { replies: number; reposts: number; likes: number };
+
 export type Post = {
   id: string;
   platform: Platform;
@@ -25,6 +28,9 @@ export type Post = {
   postUrl: string;
   isRepost: boolean;
   repostedBy?: string;
+  contentWarning?: string; // Mastodon spoiler text: hide the body until "Show"
+  sensitive?: boolean; // blur media until the user chooses to see it
+  stats?: PostStats;
 };
 
 export type FeedResponse = { posts: Post[]; nextCursor: string | null };
@@ -48,4 +54,7 @@ export type PublicAccount = {
   handle: string;
   instanceUrl: string | null;
   lastSyncedAt: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  syncError: string | null; // code of the last failed sync, null when healthy
 };

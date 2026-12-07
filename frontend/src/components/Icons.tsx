@@ -68,6 +68,33 @@ export const ImageOffIcon = (p: IconProps) => (
 export const CalendarIcon = (p: IconProps) => (
   <Icon {...p}><rect x="4" y="5.5" width="16" height="14" rx="3" /><path d="M8 3.5v4M16 3.5v4M4 10h16" /></Icon>
 );
+export const ShieldIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></Icon>
+);
+export const UsersIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 19.5c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5" />
+    <path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.7 3 2.3 3.5 4.7" />
+  </Icon>
+);
+export const ReplyIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M20 18.5c0-5-3.5-8.5-9-8.5H5" /><path d="m9 5.5-4.5 4.5L9 14.5" /></Icon>
+);
+export const HeartIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" /></Icon>
+);
+export const ArrowUpIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 19V5M6 11l6-6 6 6" /></Icon>
+);
+export const ChevronLeftIcon = (p: IconProps) => (
+  <Icon {...p}><path d="m15 5-7 7 7 7" /></Icon>
+);
+export const ChevronRightIcon = (p: IconProps) => (
+  <Icon {...p}><path d="m9 5 7 7-7 7" /></Icon>
+);
+export const ChevronDownIcon = (p: IconProps) => (
+  <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>
+);
 export const EyeIcon = (p: IconProps) => (
   <Icon {...p}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></Icon>
 );

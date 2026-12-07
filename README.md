@@ -146,29 +146,62 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 
 | Page | Route | What it does |
 |---|---|---|
-| Sign in / Register | `/login`, `/register` | Creates the app session. After registering, the user is sent to `/connect`. Signed-out users who open a protected page are sent here and returned afterwards. |
-| Accounts | `/connect` | Lists linked accounts with **Disconnect**. Has a Mastodon form (instance domain → the instance's own login page) and a Bluesky form (handle + app password). Shows the result of the Mastodon OAuth redirect. |
-| Feed | `/feed` (and `/`) | Story-style row of linked accounts (tap one to filter by it), a search box for the author, and a filter panel with the date range and platform. Posts are newest first, 20 at a time, with **Load more**. **Refresh** (top right) runs a sync; the feed also syncs once when it opens. |
+| Sign in / Register | `/login`, `/register` | Creates the app session, with labelled fields, errors shown under the field they belong to, and a button that stays disabled until both fields are filled. After registering, the user is sent to `/connect`. Signed-out users who open a protected page are sent here and returned afterwards. |
+| Accounts | `/connect` | One row per linked account: avatar, display name, handle, platform, status (**Connected** / **Session expired** / **Sync failed**), last sync, **Reconnect** and **Disconnect** (with a confirmation dialog). A Mastodon card (server name with suggestions and format check → the server's own login page) and a Bluesky card (handle + app password). |
+| Feed | `/feed` (and `/`) | Story-style row of linked accounts (tap one to filter by it), author search, platform chips (All / Mastodon / Bluesky) and a date range. Newest posts first, loaded 20 at a time as you scroll (with a **Load more** fallback). **Refresh** runs a sync and shows "Updated 2 min ago". |
 
 How it works:
 
+- **Navigation:**
+  - desktop (≥ 1024 px): a left sidebar with labels, and the account menu (with **Sign out**) at the bottom;
+  - tablet (640–1023 px): the same sidebar as a narrow icon rail;
+  - mobile: a floating bottom bar, with the account menu in the header.
+- **Signing out** is an action in the account menu, with a confirmation step; it is not a page.
 - **Filters live in the URL query string** (for example `/feed?platform=bluesky&author=jane`), so a filtered view survives a reload and can be bookmarked. The author box waits 350 ms after typing before it searches.
-- **Every filter is applied by the server** (`GET /api/feed`), so "Load more" continues the same filtered list.
+- **Every filter is applied by the server** (`GET /api/feed`), so loading more posts continues the same filtered list.
+- **New posts:**
+  - while the Feed is open it checks for new posts every 2 minutes;
+  - near the top they simply appear; further down a **"N new posts ↑"** pill appears, so the list you are reading never jumps.
+- **Post cards:**
+  - the author, a short time ("3m"), a platform badge, and repost/boost attribution;
+  - links, @mentions and #hashtags are clickable;
+  - **Show more** for long posts;
+  - read-only reply/repost/like counts (plain text, not buttons);
+  - an **Open on Mastodon/Bluesky** link.
+- **Content warnings and sensitive media:**
+  - the text behind a Mastodon content warning stays hidden until **Show** is pressed;
+  - media marked sensitive (or Bluesky adult/graphic labels) is blurred until clicked.
 - **Media:**
-  - photos open the original when clicked;
+  - photos open in an in-app viewer (arrow keys, Escape, alt text as the caption);
   - GIFs play as silent loops;
   - Bluesky videos (`.m3u8` HLS streams) play with **hls.js**, which is only downloaded when a video is first shown (Safari plays HLS natively).
 - **Post text is rendered as text, never as HTML.** Links are turned into safe React `<a>` elements, so a post cannot inject markup.
+- **Errors per platform:**
+  - if one platform fails during a refresh, a banner for that platform says so ("Couldn’t reach Bluesky · Retry", or "session expired · Reconnect"), while the other platform's posts stay visible;
+  - the failure is also saved on the account, so the Accounts page shows it later.
 - **Session handling:** `AuthContext` asks `GET /api/auth/me` on start. Any `401` from the API (session expired) signs the user out and sends them to the sign-in page.
-- **Sync results:** if an account fails or needs reconnecting, a small summary under the filters says so, with a link to the Accounts page.
+- **Toasts:** short messages such as "Bluesky connected".
+- **Tab titles:** each page sets its own browser tab title, for example "Feed · Media Integrator".
 
 Design ("Soft Sky"):
 
-- white cards on a pale-blue background, with one blue accent (`#2f7ff6`) and the platform colours (Mastodon `#6364ff`, Bluesky `#0a7aff`) used only for badges and marks;
-- rounded 26 px cards and a floating navigation pill at the bottom;
-- fonts: Onest for text and Instrument Serif for page titles, self-hosted through `@fontsource` (no external font requests);
-- all colours, radii and shadows are CSS variables at the top of `frontend/src/index.css`;
-- layout adapts at 720 px and 420 px; animations turn off when the system asks for reduced motion.
+- **Colours:**
+  - white cards on a pale-blue, dotted background (the same on every page);
+  - one blue accent;
+  - the platform colours (Mastodon purple, Bluesky blue) are used only for badges, marks and their own buttons.
+- **Design tokens** at the top of `frontend/src/index.css`: colours, a type scale (12/14/16/20/24/32/40 px), an 8 px spacing scale, radii, shadows and layout widths. Components use only these variables.
+- **Readability:**
+  - body text is 16 px, and helper text at least 14 px;
+  - inputs and main buttons are 44–48 px tall;
+  - every text colour meets WCAG AA contrast (4.5:1) on both white and the blue background;
+  - every control has a visible keyboard focus ring.
+- **Fonts:** Onest for text and Instrument Serif (italic) for page titles, self-hosted through `@fontsource` (no external font requests).
+- **Breakpoints:**
+  - mobile < 640 px;
+  - tablet 640–1023 px;
+  - desktop ≥ 1024 px;
+  - wide ≥ 1280 px, where the Feed adds a side panel with account health and how the feed works.
+- **Motion:** animations turn off when the system asks for reduced motion.
 
 ## Technology stack
 
@@ -554,6 +587,22 @@ All routes are relative to `http://localhost:4000`.
 curl -b cookies.txt -X POST http://localhost:4000/api/sync
 curl -b cookies.txt "http://localhost:4000/api/feed?author=jane&from=2026-12-01&limit=20"
 ```
+
+Each post in the feed response has these fields (optional ones are left out when empty):
+
+| Field | Meaning |
+|---|---|
+| `id`, `platform`, `accountId` | Namespaced post id (`mastodon:…`, `bluesky:at://…`), its platform, and the linked account it came from |
+| `authorName`, `authorHandle`, `authorAvatarUrl?` | Who wrote the original post |
+| `text` | Plain text (HTML removed on the server) |
+| `media` | `[{ type: "image" \| "video" \| "gif", url, previewUrl?, alt? }]` |
+| `createdAt`, `postUrl` | Publication time (ISO 8601, UTC) and the link to the original |
+| `isRepost`, `repostedBy?` | Whether someone you follow reposted/boosted it, and who |
+| `contentWarning?` | Mastodon content-warning text; the UI hides the body until "Show" |
+| `sensitive?` | `true` when the media should be blurred (Mastodon "sensitive" flag, Bluesky adult/graphic labels) |
+| `stats?` | `{ replies, reposts, likes }` as reported by the platform at the last sync (read-only) |
+
+`GET /api/accounts` returns, per account: `id`, `platform`, `handle`, `instanceUrl`, `lastSyncedAt`, `displayName`, `avatarUrl`, and `syncError`: the error code of the last failed sync (for example `RECONNECT_REQUIRED`), or `null` when the account is healthy. Tokens are never included.
 
 ### App authentication examples
 

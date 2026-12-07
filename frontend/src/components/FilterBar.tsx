@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import type { FeedFilters } from '../lib/endpoints';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 import type { Platform } from '../types';
-import { CalendarIcon, CloseIcon, SearchIcon, SlidersIcon } from './Icons';
+import { BlueskyMark, CalendarIcon, CloseIcon, MastodonMark, SearchIcon } from './Icons';
 
 type Props = {
   filters: FeedFilters;
   onChange: (patch: Partial<FeedFilters>, opts?: { replace?: boolean }) => void;
   onClear: () => void;
+  disabled?: boolean; // no accounts linked yet: show the controls, but inactive
 };
 
-const PLATFORM_OPTIONS: { value: Platform | undefined; label: string }[] = [
+const PLATFORM_CHIPS: { value: Platform | undefined; label: string }[] = [
   { value: undefined, label: 'All' },
   { value: 'mastodon', label: 'Mastodon' },
   { value: 'bluesky', label: 'Bluesky' },
@@ -18,10 +19,10 @@ const PLATFORM_OPTIONS: { value: Platform | undefined; label: string }[] = [
 
 // Search + filters. The values live in the URL (?author=&from=&to=&platform=),
 // so a refresh or a shared link keeps them; the feed page reads them from there.
-export function FilterBar({ filters, onChange, onClear }: Props) {
+export function FilterBar({ filters, onChange, onClear, disabled = false }: Props) {
   const [author, setAuthor] = useState(filters.author ?? '');
   const debounced = useDebouncedValue(author.trim(), 350);
-  const [open, setOpen] = useState(Boolean(filters.from || filters.to || filters.platform));
+  const [datesOpen, setDatesOpen] = useState(Boolean(filters.from || filters.to));
 
   // Typing -> URL, once the user pauses. `replace` keeps the browser history clean.
   useEffect(() => {
@@ -35,89 +36,97 @@ export function FilterBar({ filters, onChange, onClear }: Props) {
     // Deliberately runs only when the URL value changes.
   }, [filters.author]);
 
-  const activeCount = [filters.from, filters.to, filters.platform, filters.account, filters.author].filter(Boolean).length;
+  const dateCount = [filters.from, filters.to].filter(Boolean).length;
+  const anyActive = Boolean(filters.from || filters.to || filters.platform || filters.account || filters.author);
 
   return (
-    <section className="card filter-card" aria-label="Search and filters">
+    <section className={`card filter-card${disabled ? ' is-disabled' : ''}`} aria-label="Search and filters">
       <div className="filter-row">
-        <label className="search-pill">
+        <label className="search-field">
           <SearchIcon size={18} />
-          <span className="sr-only">Search by author</span>
+          <span className="sr-only">Search by author name or handle</span>
           <input
             type="search"
             placeholder="Search authors or handles…"
             value={author}
             onChange={(e) => setAuthor(e.target.value)}
             maxLength={100}
+            disabled={disabled}
           />
         </label>
         <button
           type="button"
-          className={`icon-button${open ? ' is-active' : ''}`}
-          aria-expanded={open}
-          aria-controls="filter-panel"
-          onClick={() => setOpen((v) => !v)}
-          title="Filters"
+          className={`button button-ghost filter-toggle${datesOpen ? ' is-active' : ''}`}
+          aria-expanded={datesOpen}
+          aria-controls="filter-dates"
+          onClick={() => setDatesOpen((v) => !v)}
+          disabled={disabled}
         >
-          <SlidersIcon />
-          {activeCount > 0 && <span className="dot-count">{activeCount}</span>}
+          <CalendarIcon size={18} />
+          <span className="filter-toggle-label">Dates</span>
+          {dateCount > 0 && <span className="count-badge" aria-label={`${dateCount} date filters active`}>{dateCount}</span>}
         </button>
       </div>
 
-      {open && (
-        <div id="filter-panel" className="filter-panel">
-          <div className="filter-dates">
-            <label className="field-chip">
-              <CalendarIcon size={16} />
-              <span>From</span>
-              <input
-                type="date"
-                value={filters.from ?? ''}
-                max={filters.to}
-                onChange={(e) => onChange({ from: e.target.value || undefined })}
-              />
-            </label>
-            <label className="field-chip">
-              <CalendarIcon size={16} />
-              <span>To</span>
-              <input
-                type="date"
-                value={filters.to ?? ''}
-                min={filters.from}
-                onChange={(e) => onChange({ to: e.target.value || undefined })}
-              />
-            </label>
-          </div>
+      <div className="filter-chips" role="radiogroup" aria-label="Platform">
+        {PLATFORM_CHIPS.map((o) => {
+          const active = filters.platform === o.value;
+          return (
+            <button
+              key={o.label}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              className={`chip${active ? ' is-active' : ''}${o.value ? ` chip-${o.value}` : ''}`}
+              // Choosing a platform clears a single-account filter (they would conflict).
+              onClick={() => onChange({ platform: o.value, account: undefined })}
+              disabled={disabled}
+            >
+              {o.value === 'mastodon' && <MastodonMark size={14} />}
+              {o.value === 'bluesky' && <BlueskyMark size={14} />}
+              {o.label}
+            </button>
+          );
+        })}
+        {anyActive && !disabled && (
+          <button
+            type="button"
+            className="chip chip-clear"
+            onClick={() => {
+              setAuthor('');
+              onClear();
+            }}
+          >
+            <CloseIcon size={14} /> Clear all
+          </button>
+        )}
+      </div>
 
-          <div className="segmented" role="radiogroup" aria-label="Platform">
-            {PLATFORM_OPTIONS.map((o) => (
-              <button
-                key={o.label}
-                type="button"
-                role="radio"
-                aria-checked={filters.platform === o.value}
-                className={`segment${filters.platform === o.value ? ' is-active' : ''}${o.value ? ` segment-${o.value}` : ''}`}
-                // Choosing a platform clears a single-account filter (they would conflict).
-                onClick={() => onChange({ platform: o.value, account: undefined })}
-              >
-                {o.label}
-              </button>
-            ))}
+      {datesOpen && (
+        <div id="filter-dates" className="filter-dates">
+          <div className="form-field">
+            <label htmlFor="filter-from">From</label>
+            <input
+              id="filter-from"
+              className="input"
+              type="date"
+              value={filters.from ?? ''}
+              max={filters.to}
+              onChange={(e) => onChange({ from: e.target.value || undefined })}
+            />
+          </div>
+          <div className="form-field">
+            <label htmlFor="filter-to">To</label>
+            <input
+              id="filter-to"
+              className="input"
+              type="date"
+              value={filters.to ?? ''}
+              min={filters.from}
+              onChange={(e) => onChange({ to: e.target.value || undefined })}
+            />
           </div>
         </div>
-      )}
-
-      {activeCount > 0 && (
-        <button
-          type="button"
-          className="clear-button"
-          onClick={() => {
-            setAuthor('');
-            onClear();
-          }}
-        >
-          <CloseIcon size={14} /> Clear all filters
-        </button>
       )}
     </section>
   );
