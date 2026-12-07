@@ -20,19 +20,22 @@ A read-only web application that connects **Mastodon** and **Bluesky** accounts.
 - [API reference](#api-reference)
 - [Tests and quality checks](#tests-and-quality-checks)
 - [Security notes](#security-notes)
+- [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
 - [Next phases](#next-phases)
 
 ## Project overview
 
-The application is being developed as a university team project. It provides one place to connect supported social accounts. The long-term goal is to retrieve posts from each platform, convert them into a shared model, and present them in a combined feed.
+The application is a university team project (course NETW903). A user creates an account in the app, links their Mastodon and Bluesky accounts, and sees posts from both in **one feed ordered by date and time**, with filters for date, author, account, and platform.
+
+Each platform returns a different JSON format. A platform **adapter** converts it into one shared `Post` model, so the database, the feed, and the user interface only ever deal with one format.
 
 ### Supported platforms
 
-| Platform | Connection method | Current status |
-|---|---|---|
-| Mastodon | OAuth 2.0 authorization-code flow | Account linking implemented |
-| Bluesky | Handle + app password | Account linking implemented |
+| Platform | Connection method | Posts endpoint | Status |
+|---|---|---|---|
+| Mastodon | OAuth 2.0 authorization-code flow | `GET /api/v1/timelines/home` | Linking, adapter, and sync implemented |
+| Bluesky | Handle + app password | `GET /xrpc/app.bsky.feed.getTimeline` | Linking, adapter, sync, and token refresh implemented |
 
 The application is read-only. It does not post, like, reply to, or follow accounts.
 
@@ -43,7 +46,12 @@ flowchart TD
     Browser[React + Vite frontend]
     API[Express API]
     Auth[App authentication]
-    Connect[Social account connection services]
+    Connect[Account linking]
+    Sync[Sync service]
+    Feed[Feed service]
+    Registry[Adapter registry]
+    MA[Mastodon adapter]
+    BA[Bluesky adapter]
     DB[(SQLite via Prisma)]
     Mastodon[Mastodon instance]
     Bluesky[Bluesky service]
@@ -51,11 +59,29 @@ flowchart TD
     Browser -->|/api requests| API
     API --> Auth
     API --> Connect
+    API -->|POST /api/sync| Sync
+    API -->|GET /api/feed| Feed
     Auth --> DB
     Connect --> DB
     Connect -->|OAuth 2.0| Mastodon
     Connect -->|Create / refresh session| Bluesky
+    Sync --> Registry
+    Registry --> MA
+    Registry --> BA
+    MA -->|home timeline| Mastodon
+    BA -->|getTimeline| Bluesky
+    Sync -->|upsert posts| DB
+    Feed -->|filtered, paginated query| DB
 ```
+
+**Data flow:**
+
+1. **Linking:** the user connects each social account once. Its tokens are stored encrypted (AES-256-GCM).
+2. **Sync (`POST /api/sync`):** the Refresh button. For every linked account in parallel, the backend:
+   - decrypts the tokens and refreshes them if they have expired;
+   - asks that platform's adapter for the newest posts;
+   - saves the posts with an upsert, so there are no duplicates.
+3. **Feed (`GET /api/feed`):** reads **only from our database**, with the filters and pagination applied in the SQL query. It does not call the platforms, so it is fast and still works when a platform is down.
 
 The Vite development server proxies `/api` requests to Express. This keeps the browser requests on the frontend origin during development and allows the session cookie to be used without a separate browser CORS configuration.
 
@@ -95,7 +121,7 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 - Single-use, expiring OAuth state values tied to the signed-in user.
 - Bluesky login using an app password.
 - AES-256-GCM encryption for stored social access and refresh tokens.
-- Bluesky access-token refresh helper (end-to-end refresh during feed fetching will be wired into the later adapter/sync phases).
+- Bluesky access-token refresh, used automatically during sync (before fetching if the token has expired, and once more if the platform rejects it).
 - Linked-account listing and unlinking.
 - Account responses omit social access tokens and refresh tokens.
 - Input validation, typed API errors, rate limiting, Helmet, restricted CORS, and Mastodon instance host checks.
@@ -110,15 +136,15 @@ Posts keep their media (photos, videos, GIFs) as structured `media` items. Each 
 | Planned phase | Features |
 |---|---|
 | Phase 7 — Frontend | Registration, login, connect-account, and feed pages |
-| Phase 8 — Quality and delivery | Full integration coverage, final documentation, deployment setup, architecture report, and demo script |
+| Phase 8 — Quality and delivery | Final documentation, architecture write-up for the report, and demo script (Docker is out of scope) |
 
-**Frontend note:** The current React page is still a connectivity/status placeholder. The account-linking flows are exposed through the API, but the finished connect-accounts and feed screens are part of Phase 7. Mastodon OAuth returns to `/connect`; that route is not yet a finished UI page.
+**Frontend note:** The current React page is still a connectivity/status placeholder. Linking, sync, and the feed all work through the API (see [Connecting social accounts](#connecting-social-accounts)), but the finished screens are part of Phase 7. Mastodon OAuth returns to `/connect`; that route is not yet a finished UI page.
 
 ## Technology stack
 
 | Area | Technology |
 |---|---|
-| Runtime | Node.js 26 LTS |
+| Runtime | Node.js 24 or 26 (LTS) |
 | Package management | npm workspaces |
 | Backend | Express 5 + TypeScript |
 | Validation | Zod |
@@ -139,21 +165,33 @@ The project uses the dependency versions recorded in the root `package-lock.json
 social-media-integrator/
 ├── backend/
 │   ├── prisma/
+│   │   ├── migrations/      # Committed migration history (shared by the team)
 │   │   └── schema.prisma
 │   ├── src/
+│   │   ├── adapters/        # One adapter per platform + the registry (index.ts)
+│   │   │   ├── index.ts     # platform -> adapter map
+│   │   │   ├── mastodon.ts  # home timeline -> Post[]
+│   │   │   └── bluesky.ts   # getTimeline -> Post[]
 │   │   ├── config/          # Environment validation
-│   │   ├── lib/             # Prisma, crypto, JWT, cookies, HTTP and SSRF helpers
+│   │   ├── lib/             # Prisma, crypto, JWT, cookies, HTTP, SSRF and HTML-to-text helpers
 │   │   ├── middleware/      # Authentication, rate limits and error handling
-│   │   ├── routes/          # Health, auth, accounts and connect endpoints
-│   │   ├── schemas/         # Zod request schemas
+│   │   ├── routes/          # health, auth, accounts, connect, sync and feed endpoints
+│   │   ├── schemas/         # Zod request schemas (auth, connect, feed query)
 │   │   ├── services/
 │   │   │   ├── bluesky/     # Bluesky session and connection logic
-│   │   │   └── mastodon/    # Mastodon OAuth and app registration
+│   │   │   ├── mastodon/    # Mastodon OAuth and app registration
+│   │   │   ├── syncService.ts   # POST /api/sync: parallel fetch, refresh, upsert
+│   │   │   ├── feedService.ts   # GET /api/feed: filters + cursor pagination
+│   │   │   └── postStore.ts     # Post <-> database row, duplicate-free upsert
 │   │   └── types/           # Shared domain/API/adapter types
-│   ├── tests/               # Backend unit and route tests
+│   ├── tests/
+│   │   ├── fixtures/        # Saved sample Mastodon/Bluesky payloads
+│   │   ├── integration/     # Sync -> feed tests on a real SQLite database
+│   │   └── *.test.ts        # Unit tests
 │   ├── .env.example
 │   ├── package.json
-│   └── tsconfig.json
+│   ├── tsconfig.json
+│   └── vitest.config.ts     # "unit" and "integration" test projects
 ├── frontend/
 │   ├── src/
 │   │   ├── lib/             # Frontend API client
@@ -169,7 +207,8 @@ social-media-integrator/
 
 ## Prerequisites
 
-- **Node.js 26 LTS** and the npm version included with it. See the [official Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
+- **Node.js 24 or 26 (LTS)** and the npm version included with it. The project is tested on Node.js 24.15. See the [official Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
+- On Windows, keep the project in a folder whose path has **no `&` character** (for example `D:\NetwServ`, not `D:\Netw&Serv`). npm scripts break on such paths.
 - Git.
 - OpenSSL, or another secure way to generate random secrets.
 - A Mastodon account for testing Mastodon linking.
@@ -324,7 +363,7 @@ Do not put secrets in frontend environment variables. Vite variables are exposed
 
 ## Connecting social accounts
 
-The account-linking API is implemented, but the finished account connection page is not. For now, use the API endpoints with Postman/curl, or use the browser console for the Mastodon redirect flow.
+The account-linking API is implemented, but the finished account connection page (Phase 7) is not. For now, use the browser console at `http://localhost:5173` (the session cookie is then stored by the browser), or curl with a cookie file. Each account only needs to be linked once; after that, [fetch posts](#fetching-and-viewing-posts) with sync.
 
 ### Mastodon
 
@@ -404,7 +443,27 @@ curl -i -b cookies.txt \
   -X DELETE http://localhost:4000/api/accounts/<ACCOUNT_ID>
 ```
 
-The endpoint removes the account belonging to the signed-in user. It also attempts to revoke/end the remote session. Remote revocation is best-effort: an upstream outage does not prevent local unlinking.
+The endpoint removes the account belonging to the signed-in user. It also attempts to revoke/end the remote session. Remote revocation is best-effort: an upstream outage does not prevent local unlinking. The account's stored posts are deleted with it.
+
+### Fetching and viewing posts
+
+After linking, fetch the newest posts and read the merged feed. In the browser console:
+
+```javascript
+// Refresh: fetch and save the newest posts of every linked account.
+await fetch('/api/sync', { method: 'POST' }).then((r) => r.json());
+
+// The merged feed, newest first (20 posts per page by default).
+const page1 = await fetch('/api/feed').then((r) => r.json());
+
+// The next page, using the cursor from the previous one.
+await fetch('/api/feed?cursor=' + encodeURIComponent(page1.nextCursor)).then((r) => r.json());
+
+// Filters can be combined.
+await fetch('/api/feed?platform=bluesky&author=jane&from=2026-12-01').then((r) => r.json());
+```
+
+Each sync result reports `ok`, `skipped` (synced less than 60 seconds ago), or `error` with a code and message. If a result says `RECONNECT_REQUIRED` or `TOKEN_EXPIRED`, link that account again. See [Sync and feed](#sync-and-feed) for every parameter.
 
 ## API reference
 
@@ -526,7 +585,9 @@ The tests cover:
 - Feed query validation, cursor encoding, and filter building.
 - Sync and feed end to end: merging, duplicates, the 60-second cooldown, failure isolation, token refresh, pagination, every filter, and user isolation.
 
-The tests use a fake Prisma client and mocked HTTP requests. They do not require real Mastodon or Bluesky credentials. There is no frontend test suite yet.
+No test calls the real Mastodon or Bluesky APIs, so no credentials or network access are needed. Unit tests mock HTTP and use saved sample payloads; the integration tests replace the adapters with fakes. There is no frontend test suite yet.
+
+`backend/prisma/test.db` is recreated on every integration run and is ignored by git.
 
 Run tests in watch mode:
 
@@ -566,8 +627,24 @@ The backend needs a valid `backend/.env` and a prepared database.
 - **Input validation:** incoming request data is validated with Zod.
 - **Mastodon instance validation:** instance hosts are checked to reduce server-side request forgery (SSRF) risk.
 - **API protection:** Helmet, CORS restrictions, and rate limiting are configured.
+- **Post content:** Mastodon HTML is converted to plain text on the server (every tag removed, script and style contents dropped). The frontend must render post text as text, never as HTML.
+- **Data isolation:** every feed and sync query is scoped by the signed-in user's id, so nobody can read another user's posts or accounts, even with a valid account id.
+- **Upstream data:** platform responses are validated with Zod; malformed posts are skipped. Sync errors show safe messages only; unexpected internal errors are logged on the server and replaced with a generic message.
+- **Platform rate limits:** an account synced less than 60 seconds ago is skipped.
 
 Never commit `.env` files, database files, access tokens, app passwords, or generated secrets. The repository `.gitignore` excludes local `.env` and SQLite database files; always check `git status` before pushing.
+
+## Known limitations
+
+- **Bluesky login uses app passwords, not AT Protocol OAuth.** AT Protocol OAuth requires DPoP-bound tokens, which is beyond this project's scope. App passwords are an official Bluesky feature, can be revoked by the user at any time, and are never stored by this app.
+- **Single Bluesky host.** Requests go to `https://bsky.social`. Accounts on a self-hosted PDS are not supported.
+- **Sync fetches the newest page only.** Each sync stores up to 40 of the newest posts per account. Older posts are not backfilled; the feed pages through the posts already stored.
+- **No live updates.** New posts appear after the user presses Refresh (sync); there are no push notifications or websockets.
+- **Day filters use UTC.** `from=2026-12-07` starts at 00:00 UTC, not at local midnight. A frontend can send full ISO timestamps for local-time precision.
+- **Author search on SQLite** is case-insensitive for ASCII letters only (SQLite `LIKE`). On PostgreSQL the search is fully case-insensitive.
+- **Reposts are stored once.** A post reposted by several people appears once, showing one of them in `repostedBy`.
+- **DNS rebinding.** Mastodon instance hosts are checked before each request, but DNS could change between the check and the request. A production system would pin the resolved IP.
+- **Stateless sessions.** Logout clears the cookie, but a copied JWT stays valid until it expires (7 days).
 
 ## Troubleshooting
 
@@ -580,6 +657,9 @@ Never commit `.env` files, database files, access tokens, app passwords, or gene
 | Mastodon instance is rejected | Enter a valid public instance domain. Private, local, or unresolved hosts are intentionally blocked. |
 | Bluesky login is rejected | Use a Bluesky app password, not the main account password. Check the handle and app-password format. |
 | A test run aborts with `Channel closed` / `ERR_IPC_CHANNEL_CLOSED` and no test failed | A known, intermittent Vitest worker problem on Windows (it also happened before Phase 4). Run `npm test` again. The config uses a single worker to make it rare. |
+| Sync returns `RECONNECT_REQUIRED` or `TOKEN_EXPIRED` | The platform no longer accepts the stored tokens (expired, revoked, or the app password was deleted). Link the account again. |
+| Sync returns `skipped` | That account was synced less than 60 seconds ago. Wait a minute and sync again. |
+| The feed is empty after linking | Run `POST /api/sync` first; the feed only shows posts already saved by a sync. |
 | A linked account does not appear | Call `GET /api/accounts` using the same signed-in user's session. Check the backend response for an error. |
 
 ## Next phases
