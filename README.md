@@ -9,6 +9,7 @@ A read-only web application that connects **Mastodon** and **Bluesky** accounts.
 ## Contents
 
 - [Project overview](#project-overview)
+- [Feed refresh strategy: latest posts](#feed-refresh-strategy-latest-posts)
 - [Current status and scope](#current-status-and-scope)
 - [Technology stack](#technology-stack)
 - [Repository structure](#repository-structure)
@@ -57,6 +58,27 @@ flowchart TD
 ```
 
 The Vite development server proxies `/api` requests to Express. This keeps the browser requests on the frontend origin during development and allows the session cookie to be used without a separate browser CORS configuration.
+
+## Feed refresh strategy: latest posts
+
+**We chose to fetch the *latest* posts, not the most popular ones.**
+
+On both platforms the application reads the signed-in user's **home timeline**: posts from the accounts that user follows, newest first.
+
+| Platform | Endpoint | Order |
+|---|---|---|
+| Mastodon | `GET /api/v1/timelines/home` | Reverse-chronological (newest first) |
+| Bluesky | `GET /xrpc/app.bsky.feed.getTimeline` | Reverse-chronological (newest first) |
+
+Reasons for this choice:
+
+- The project requires one feed from both sources **ordered by date/time**. Both home-timeline endpoints already return posts in that order, so merging them by `createdAt` gives a correct timeline.
+- "Popular" is ranked differently on each platform (Mastodon *trends* vs. Bluesky algorithmic feeds) and has no shared meaning, so a merged "popular" feed would not be comparable.
+- The user sees their own accounts' feeds, which is what "login with your social accounts" implies.
+
+Pressing **Refresh** calls `POST /api/sync`, which fetches the newest page of each linked account's home timeline. The posts are stored with an upsert on their unique id, so refreshing again never creates duplicate rows.
+
+Posts keep their media (photos, videos, GIFs) as structured `media` items. Each item has a `type`, the file `url`, an optional `previewUrl` thumbnail, and optional `alt` text. Bluesky videos are HLS streams (`.m3u8`) and are played in the browser with hls.js.
 
 ## Current status and scope
 
