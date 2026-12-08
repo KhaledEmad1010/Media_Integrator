@@ -63,8 +63,10 @@ let n = 0;
 // A signed-in "browser" plus its user id.
 async function signIn(app: ReturnType<typeof createApp>) {
   const agent = request.agent(app);
-  const reg = await agent.post('/api/auth/register').send({ email: `it${++n}@example.com`, password: 'a-long-password-1' });
+  const user = { email: `it${++n}@example.com`, password: 'a-long-password-1' };
+  const reg = await agent.post('/api/auth/register').send(user);
   expect(reg.status).toBe(201);
+  expect((await agent.post('/api/auth/login').send(user)).status).toBe(200); // registering does not sign in
   return { agent, userId: reg.body.user.id as string };
 }
 

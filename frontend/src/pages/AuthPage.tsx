@@ -36,7 +36,9 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const { user, login, register } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState('');
+  // After "Create account" the login page receives the new email (never the password).
+  const state = location.state as { from?: { pathname: string; search: string }; registered?: string } | null;
+  const [email, setEmail] = useState(mode === 'login' ? (state?.registered ?? '') : '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,8 +47,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
   useDocumentTitle(copy.tab);
 
   // Where to go after signing in: back to the page that sent us here, if any.
-  const from = (location.state as { from?: { pathname: string; search: string } } | null)?.from;
-  const next = from ? `${from.pathname}${from.search}` : mode === 'register' ? '/connect' : '/feed';
+  // A brand-new account starts on Accounts, to link its first social account.
+  const from = state?.from;
+  const next = from ? `${from.pathname}${from.search}` : state?.registered ? '/connect' : '/feed';
+  const justRegistered = mode === 'login' && Boolean(state?.registered);
 
   if (user) return <Navigate to={next} replace />;
 
@@ -61,8 +65,14 @@ export function AuthPage({ mode }: { mode: Mode }) {
     setBusy(true);
     setErrors({});
     try {
-      await (mode === 'login' ? login(email.trim(), password) : register(email.trim(), password));
-      navigate(next, { replace: true });
+      if (mode === 'login') {
+        await login(email.trim(), password);
+        navigate(next, { replace: true });
+      } else {
+        await register(email.trim(), password);
+        // Account created: continue on the login page, with the email filled in.
+        navigate('/login', { replace: true, state: { ...state, registered: email.trim() } });
+      }
     } catch (err) {
       setErrors(toFieldErrors(err, mode));
       setBusy(false);
@@ -83,9 +93,12 @@ export function AuthPage({ mode }: { mode: Mode }) {
             <form key={mode} className="auth-form" onSubmit={onSubmit} noValidate>
               <h1 className="serif auth-title">{copy.title}</h1>
               <p className="auth-switch">
-                {copy.switchText} <Link to={copy.switchTo} state={location.state}>{copy.switchLink}</Link>
+                {copy.switchText} <Link to={copy.switchTo} state={state?.from ? { from: state.from } : null}>{copy.switchLink}</Link>
               </p>
 
+              {justRegistered && !errors.form && (
+                <Notice tone="success">Account created. Log in with your new password to continue.</Notice>
+              )}
               {errors.form && <Notice tone="error">{errors.form}</Notice>}
 
               <div className="form-field">
@@ -116,6 +129,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                     className={`input${errors.password ? ' is-invalid' : ''}`}
                     type={showPassword ? 'text' : 'password'}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    autoFocus={justRegistered} // the email is already filled in
                     required
                     maxLength={128}
                     value={password}

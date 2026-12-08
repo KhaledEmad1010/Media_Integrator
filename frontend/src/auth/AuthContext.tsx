@@ -34,8 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     setUser(await authApi.login({ email, password }));
   }, []);
+  // Creates the account only. The user is NOT signed in: they log in next.
   const register = useCallback(async (email: string, password: string) => {
-    setUser(await authApi.register({ email, password }));
+    await authApi.register({ email, password });
   }, []);
   const logout = useCallback(async () => {
     await authApi.logout().catch(() => undefined); // signing out locally must always work

@@ -14,16 +14,14 @@ beforeEach(() => {
 });
 
 describe('POST /api/auth/register', () => {
-  it('creates the user, sets an httpOnly cookie, never returns the hash', async () => {
+  it('creates the user without signing in, and never returns the hash', async () => {
     const res = await request(app).post('/api/auth/register').send({ ...credentials, email: uniqueEmail() });
     expect(res.status).toBe(201);
     expect(res.body.user).toEqual({ id: expect.any(String), email: expect.any(String) });
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|argon2/);
 
-    const cookie = res.headers['set-cookie']?.[0] ?? '';
-    expect(cookie).toMatch(/^session=/);
-    expect(cookie).toMatch(/HttpOnly/i);
-    expect(cookie).toMatch(/SameSite=Lax/i);
+    // No session yet: the user logs in on the next page.
+    expect(res.headers['set-cookie']).toBeUndefined();
   });
 
   it('rejects a duplicate email, case-insensitively', async () => {
@@ -111,7 +109,10 @@ describe('session protection', () => {
 
   it('logout clears the cookie so /me is 401 again', async () => {
     const agent = request.agent(app);
-    await agent.post('/api/auth/register').send({ email: uniqueEmail(), password: credentials.password });
+    const email = uniqueEmail();
+    await agent.post('/api/auth/register').send({ email, password: credentials.password });
+    expect((await agent.get('/api/auth/me')).status).toBe(401); // registering does not sign in
+    await agent.post('/api/auth/login').send({ email, password: credentials.password });
     expect((await agent.get('/api/auth/me')).status).toBe(200);
 
     const out = await agent.post('/api/auth/logout');

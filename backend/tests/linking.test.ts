@@ -29,8 +29,9 @@ afterEach(() => {
 // A signed-in "browser" (keeps the session cookie).
 async function signedInAgent() {
   const agent = request.agent(app);
-  const res = await agent.post('/api/auth/register').send({ email: `u${++n}@example.com`, password: 'a-long-password-1' });
-  expect(res.status).toBe(201);
+  const user = { email: `u${++n}@example.com`, password: 'a-long-password-1' };
+  expect((await agent.post('/api/auth/register').send(user)).status).toBe(201);
+  expect((await agent.post('/api/auth/login').send(user)).status).toBe(200);
   return agent;
 }
 

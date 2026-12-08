@@ -20,8 +20,9 @@ export function createAuthRouter() {
 
   router.post('/register', registerLimiter, async (req, res) => {
     const input = registerSchema.parse(req.body);
+    // The account is created but NOT signed in: the user is sent to the login
+    // page and signs in there with the new password (no session cookie here).
     const user = await registerUser(input);
-    setSessionCookie(res, signSession(user.id)); // sign the new user straight in
     res.status(201).json({ user });
   });
 
