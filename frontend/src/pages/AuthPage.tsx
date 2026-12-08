@@ -36,9 +36,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const { user, login, register } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  // After "Create account" the login page receives the new email (never the password).
-  const state = location.state as { from?: { pathname: string; search: string }; registered?: string } | null;
-  const [email, setEmail] = useState(mode === 'login' ? (state?.registered ?? '') : '');
+  // After "Create account" the login page only learns THAT an account was created
+  // (to show a message). Email and password are typed again, nothing is filled in.
+  const state = location.state as { from?: { pathname: string; search: string }; registered?: boolean } | null;
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,10 +47,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const copy = COPY[mode];
   useDocumentTitle(copy.tab);
 
-  // Where to go after signing in: back to the page that sent us here, if any.
-  // A brand-new account starts on Accounts, to link its first social account.
+  // Where to go after signing in: back to the page that sent us here, if any,
+  // otherwise the Feed (with no accounts yet, it shows how to connect one).
   const from = state?.from;
-  const next = from ? `${from.pathname}${from.search}` : state?.registered ? '/connect' : '/feed';
+  const next = from ? `${from.pathname}${from.search}` : '/feed';
   const justRegistered = mode === 'login' && Boolean(state?.registered);
 
   if (user) return <Navigate to={next} replace />;
@@ -70,8 +71,8 @@ export function AuthPage({ mode }: { mode: Mode }) {
         navigate(next, { replace: true });
       } else {
         await register(email.trim(), password);
-        // Account created: continue on the login page, with the email filled in.
-        navigate('/login', { replace: true, state: { ...state, registered: email.trim() } });
+        // Account created: continue on the login page with an empty form.
+        navigate('/login', { replace: true, state: { ...state, registered: true } });
       }
     } catch (err) {
       setErrors(toFieldErrors(err, mode));
@@ -97,7 +98,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
               </p>
 
               {justRegistered && !errors.form && (
-                <Notice tone="success">Account created. Log in with your new password to continue.</Notice>
+                <Notice tone="success">Account created. Log in with your email and password to continue.</Notice>
               )}
               {errors.form && <Notice tone="error">{errors.form}</Notice>}
 
@@ -108,6 +109,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                   className={`input${errors.email ? ' is-invalid' : ''}`}
                   type="email"
                   autoComplete="email"
+                  autoFocus={justRegistered} // ready to type right after creating an account
                   required
                   value={email}
                   onChange={(e) => {
@@ -129,7 +131,6 @@ export function AuthPage({ mode }: { mode: Mode }) {
                     className={`input${errors.password ? ' is-invalid' : ''}`}
                     type={showPassword ? 'text' : 'password'}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                    autoFocus={justRegistered} // the email is already filled in
                     required
                     maxLength={128}
                     value={password}
