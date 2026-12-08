@@ -17,6 +17,59 @@ const PLATFORM_CHIPS: { value: Platform | undefined; label: string }[] = [
   { value: 'bluesky', label: 'Bluesky' },
 ];
 
+// Today as YYYY-MM-DD in the user's own time zone (what a date input shows).
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// No dates in the future: there are no posts there yet. The picker already greys
+// those days out (max); this also catches a future date typed in by hand.
+// (YYYY-MM-DD strings compare correctly as text.)
+const notAfterToday = (value: string) => (value > today() ? today() : value);
+
+// While a year is being typed, the browser reports every digit as a full date
+// ("0002", "0020", "0203", "2030"). Only a finished year is passed on.
+const isComplete = (value: string) => Number(value.slice(0, 4)) >= 1970;
+
+// One date box. It keeps what is being typed locally and reports a date to the
+// filters only when it is complete; a future date becomes today.
+function DateInput({ id, value, min, max, onCommit }: {
+  id: string;
+  value?: string;
+  min?: string;
+  max: string;
+  onCommit: (value: string | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(value ?? '');
+  // Filters changed from outside ("Clear all", Back button): show the new value.
+  useEffect(() => setDraft(value ?? ''), [value]);
+
+  return (
+    <input
+      id={id}
+      className="input"
+      type="date"
+      value={draft}
+      min={min}
+      max={max}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (next === '') {
+          setDraft('');
+          onCommit(undefined);
+        } else if (isComplete(next)) {
+          const safe = notAfterToday(next);
+          setDraft(safe);
+          if (safe !== value) onCommit(safe);
+        } else {
+          setDraft(next); // still typing the year
+        }
+      }}
+    />
+  );
+}
+
 // Search + filters. The values live in the URL (?author=&from=&to=&platform=),
 // so a refresh or a shared link keeps them; the feed page reads them from there.
 export function FilterBar({ filters, onChange, onClear, disabled = false }: Props) {
@@ -37,6 +90,7 @@ export function FilterBar({ filters, onChange, onClear, disabled = false }: Prop
   }, [filters.author]);
 
   const dateCount = [filters.from, filters.to].filter(Boolean).length;
+  const maxDate = today();
   const anyActive = Boolean(filters.from || filters.to || filters.platform || filters.account || filters.author);
 
   return (
@@ -106,25 +160,16 @@ export function FilterBar({ filters, onChange, onClear, disabled = false }: Prop
         <div id="filter-dates" className="filter-dates">
           <div className="form-field">
             <label htmlFor="filter-from">From</label>
-            <input
+            <DateInput
               id="filter-from"
-              className="input"
-              type="date"
-              value={filters.from ?? ''}
-              max={filters.to}
-              onChange={(e) => onChange({ from: e.target.value || undefined })}
+              value={filters.from}
+              max={filters.to && filters.to < maxDate ? filters.to : maxDate}
+              onCommit={(from) => onChange({ from })}
             />
           </div>
           <div className="form-field">
             <label htmlFor="filter-to">To</label>
-            <input
-              id="filter-to"
-              className="input"
-              type="date"
-              value={filters.to ?? ''}
-              min={filters.from}
-              onChange={(e) => onChange({ to: e.target.value || undefined })}
-            />
+            <DateInput id="filter-to" value={filters.to} min={filters.from} max={maxDate} onCommit={(to) => onChange({ to })} />
           </div>
         </div>
       )}
