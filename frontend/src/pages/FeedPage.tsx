@@ -16,6 +16,12 @@ import type { Post, PublicAccount, SyncResult } from '../types';
 
 const FILTER_KEYS = ['from', 'to', 'author', 'account', 'platform'] as const;
 const BACKGROUND_CHECK_MS = 30_000; // look for new posts every 30 seconds while the tab is open
+
+// Smooth scroll to the newest post, or an instant jump when the system asks for reduced motion.
+function scrollToTop() {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+}
 const NEAR_TOP_PX = 160; // closer to the top than this: new posts are shown immediately
 
 // The URL is the single source of truth for filters: /feed?author=jane&platform=bluesky
@@ -148,8 +154,10 @@ export function FeedPage() {
   const reloadAccounts = useCallback(() => accountsApi.list().then(setAccounts), []);
 
   // --- Refresh = sync with the platforms, then reload from our database ----------
+  // A manual refresh also goes back to the top, where the newest posts appear.
   const refresh = useCallback(
     async (manual: boolean) => {
+      if (manual) scrollToTop();
       setSyncing(true);
       setError(null);
       try {
@@ -206,7 +214,7 @@ export function FeedPage() {
       return [...pending.filter((p) => !known.has(p.id)), ...prev];
     });
     setPending([]);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToTop();
   }
 
   // Accounts for the rail; then one automatic refresh per visit so the feed opens fresh.
